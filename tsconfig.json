@@ -10,6 +10,6 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true
   },
-  "include": ["src/**/*", "extension/**/*.ts"],
-  "exclude": ["node_modules", "dist", "src/**/*.test.ts", "extension/**/*.test.ts"]
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "src/**/*.test.ts"]
 }

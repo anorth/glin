@@ -7,8 +7,7 @@
     "glin": "./skills/glin/scripts/glin.mjs"
   },
   "files": [
-    "skills/glin",
-    "extension"
+    "skills/glin"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -29,17 +28,12 @@
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "remark-stringify": "^11.0.0",
-    "typebox": "^1.1.38",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.1.0",
     "unpdf": "^1.8.1",
     "yaml": "^2.9.0"
   },
   "devDependencies": {
-    "@earendil-works/pi-agent-core": "^1.1.0",
-    "@earendil-works/pi-ai": "^1.1.0",
-    "@earendil-works/pi-coding-agent": "^1.1.0",
-    "@earendil-works/pi-tui": "^1.1.0",
     "@eslint/js": "^9.30.0",
     "@types/node": "^22.0.0",
     "esbuild": "^0.28.2",
