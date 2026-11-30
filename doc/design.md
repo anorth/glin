@@ -3,10 +3,14 @@
 *Internal design record. This document captures the goals, architecture, and
 design decisions behind glin so that development can continue with full context.
 It is written to be self-contained — the key conventions are restated here — but
-where it disagrees with the live KB `SYSTEM.md` / `AGENTS.md` (or their sources
+where it disagrees with the live KB `AGENTS.md` (or its sources
 under `templates/`), or the source code, those are authoritative and this record
 should be updated to match. It
 reflects decisions made during early development and is expected to evolve.*
+
+***[guest-architecture.md](guest-architecture.md) takes precedence over this document**
+on architecture, distribution, harness integration, and extraction.
+This document remains the record for the KB data model and guiding principles.*
 
 ---
 
@@ -18,7 +22,7 @@ media, which an LLM agent reads, writes, and reorganizes on the human's behalf.
 
 glin itself is deliberately small. It provides the *mechanical* primitives an
 agent calls (fetching pages, regenerating indexes, maintaining caches, searching);
-the agent runs inside an existing harness (**Pi**, https://pi.dev), and
+the agent runs inside the user's existing harness (Claude Code, Codex, Pi, …), and
 prompts/skills supply its judgment. glin does not contain an agent loop.
 
 The approach is inspired by Andrej Karpathy's practice of using LLMs to "compile" a
@@ -109,7 +113,6 @@ A knowledge base is structured as follows:
 
 ```
 <kb-root>/
-  .pi/SYSTEM.md  Pi system prompt override
   AGENTS.md      per-KB conventions (human-owned outside a glin-managed block)
   raw/           immutable fetched originals
   sources/       faithful extractions          (type: a content kind, e.g. Article)
@@ -299,13 +302,11 @@ the reason for the field naming adopted above (`description`, `resource`,
 ### 5.1 glin is a toolbox, not an agent
 
 glin does not embed an agent loop, model calls, or context management — all
-undifferentiated plumbing that a harness already provides. The agent harness (Pi)
+undifferentiated plumbing that a harness already provides. The agent harness
 supplies the loop; skills and prompts supply the judgment; glin supplies mechanical
 primitives. This is why we build *tools for* an agent rather than *a tool that
 invokes* an agent: the durable, differentiated work (skills + CLI primitives) is
-the same either way, and it's portable to any harness. Pi's SDK/RPC modes leave a
-clean path to later wrapping glin in a custom top-level binary without discarding
-any of it.
+the same either way, and it's portable to any harness.
 
 ### 5.2 The code-vs-judgment boundary
 
@@ -322,10 +323,9 @@ to glin.
 
 There are two distinct things: **glin the tool** (one codebase, versioned,
 installed once, shared across every KB) and **a knowledge base** (data for one
-project; there will be many). The glin repo holds the CLI source, the Pi
-extension(s) (later), and the templates stamped into new KBs. A KB is a separate
-data repo. `glin init` stamps a new KB from templates; the CLI is never copied
-into a KB.
+project; there will be many). The glin repo holds the CLI source and the
+distributable skill, including the templates stamped into new KBs. A KB is a separate
+data repo. `glin init` stamps a new KB from templates.
 
 ### 5.4 Ownership: the three homes
 
@@ -339,19 +339,13 @@ questions in order:
    (ships with glin, safe to refresh on upgrade). If KB-specific → **the
    human-owned sections of the KB's `AGENTS.md`** (never overwritten).
 
-Tool-owned content has two homes, not one. `SYSTEM.md` is only loaded by
-glin-aware Pi sessions, so a generic agent dropped in the KB (which reads
-`AGENTS.md`, not `SYSTEM.md`) would otherwise miss the structure. Shared
-structural invariants therefore live in a **managed, delimited block** inside
+Always-resident tool-owned content lives in a **managed, delimited block** inside
 each KB's `AGENTS.md` (`<!-- BEGIN GLIN -->` … `<!-- END GLIN -->`, the same
 marker pattern beads uses), regenerated on `upgrade`; the human owns everything
-outside the markers. `SYSTEM.md` holds behaviour, the detailed tier model, media
-guidance, and the tool manifest — always resident for glin sessions — and points
-at the managed block for node types / frontmatter / link mechanics rather than
-owning those as the sole copy.
+outside the markers.
 
 The operative test remains **ownership: who may overwrite what.** `glin upgrade`
-refreshes `SYSTEM.md`, skills, and the managed `AGENTS.md` block, and never
+refreshes the managed `AGENTS.md` block, and never
 touches human-owned `AGENTS.md` sections. Layout, core frontmatter keys, and link
 mechanics stay convention (not per-KB config) — they just ship via the managed
 block so non-glin agents can discover them.
@@ -360,13 +354,6 @@ block so non-glin agents can discover them.
 
 ## 6. Instruction & config files
 
-- **`SYSTEM.md`** (ships with glin; overwritten on upgrade). Behaviour posture
-  (act vs ask, git as safety net), the detailed three-tier model, directory
-  skeleton, raw-archive traversal notes, navigation/retrieval posture, media and
-  assets placement, and the tool manifest. Kept lean enough to stay always
-  resident. For node types, frontmatter keys, and citation mechanics it points at
-  the managed `AGENTS.md` block (and names OKF) rather than being the only copy of
-  that schema.
 - **KB `AGENTS.md`** (per-KB). A thin human layer — topic/purpose/scope, the
   emergent organization of that KB's `wiki/`, any per-KB frontmatter extensions,
   the source-image eager/lazy policy, key-source inventory, and working notes —
@@ -376,8 +363,7 @@ block so non-glin agents can discover them.
   tool-maintained, node types and frontmatter, kb-root links and `# Citations`,
   `index.md` navigation, `okf_version`, and a link to the OKF spec. The managed
   block reiterates the OKF-shaped rules an agent must follow; it does not require
-  reading the external spec. It does not cover media/assets policy or search
-  (those stay in `SYSTEM.md` / tools).
+  reading the external spec.
 
 Detailed *procedures* (fetching, extracting, curating, health checks) live in
 **skills**, loaded on demand, not in the always-resident prompts.
@@ -386,32 +372,16 @@ Detailed *procedures* (fetching, extracting, curating, health checks) live in
 
 ## 7. Tech stack & repo conventions
 
-- **TypeScript / Node**, chosen to share a toolchain with Pi so the CLI and a
-  future Pi extension can share code and glin can be embedded via Pi's SDK later.
+- **TypeScript / Node.**
 - **One binary, subcommands:** `glin fetch | read | search | reindex | backlinks |
   init | upgrade`. One thing to install and version; one `--help` surface.
 - **Thin commands over a reusable `lib/`.** Subcommands are wrappers; the logic
   lives in library functions so the same logic is reusable when glin is embedded.
 - **Language-agnostic invocation.** The agent calls glin by shelling out, so every
   command must be legible and usable from a plain terminal with clear `--help`.
-- **Few dependencies; sensible defaults.** Local dev via `npm link` so edits go
-  live without reinstalling.
+- **Few dependencies; sensible defaults.**
 
-Intended repo layout:
-
-```
-glin/
-  package.json          bin: { glin: dist/cli.js }
-  src/
-    cli.ts              arg parsing + dispatch
-    commands/           one file per subcommand
-    lib/                reusable logic (fetch/clean, frontmatter, …)
-  templates/            sources stamped into KBs by `glin init` / `upgrade`
-                        (KB-root names: SYSTEM.md, AGENTS.md, skills/;
-                         filenames under templates/ are an implementation detail)
-  extension/            Pi integration (later)
-  docs/                 this document lives here
-```
+For the repo layout, see [guest-architecture.md](guest-architecture.md#repo-layout-after).
 
 ---
 
@@ -432,14 +402,7 @@ keep the provider's names.
 
 ### 8.2 Planned
 
-- **`glin init <name>`** — stamp out a new KB (skeleton + `SYSTEM.md` + `AGENTS.md`
-  with human placeholders and the glin-managed block + skills + `git init`).
-  Deferred until the structure and skill set stabilize.
-- **`glin upgrade`** — refresh tool-owned content in an existing KB: overwrite
-  `SYSTEM.md` and skills, and regenerate only the delimited glin-managed block
-  inside `AGENTS.md`, leaving human-owned sections untouched. (Note: `init` is
-  for *new* KBs; getting updated prompts/skills into an *existing* KB is
-  `upgrade`'s job, or a manual copy for now.)
+- **`glin init`** / **`glin upgrade`** — see [guest-architecture.md](guest-architecture.md#commands).
 - **`glin read <url>`** — read a single article from the web to stdout.
 - **`glin fetch <url>`** — fetch a single article from the web into `raw/`.
 - **`glin reindex`** — regenerate `index.md` files from frontmatter summaries.
@@ -450,21 +413,20 @@ keep the provider's names.
 
 ## 9. Skills
 
-Skills are Pi capability packages — on-demand, progressively-disclosed prompt
+Skills are on-demand, progressively-disclosed prompt
 packages (a `SKILL.md` plus optional files) loaded only when relevant, so detailed
-procedures don't burden always-resident context. They live in glin's
-`templates/skills/` (tool-owned, shipped, refreshed by `upgrade`) and are stamped
-into KBs.
+procedures don't burden always-resident context.
+glin ships as one umbrella skill; see [guest-architecture.md](guest-architecture.md).
 
-Planned skills:
+Planned procedures:
 
 - **Fetch articles**. Encodes the "ingest a listing page's articles"
   routine: its number-one job is the **routing rule** — use `glin read` for the
   index/reference pages, `glin fetch` only for articles being added as sources,
   and *never* fetch the index page.
-- **Extraction** (next, not yet designed). Turns a `raw/` archive into a `sources/`
-  node — the first point where the agent's judgment does the real work, consuming
-  `meta.json` and the now-cleaner HTML.
+- **Extraction**. Turns a `raw/` archive into a `sources/`
+  node — the first point where the agent's judgment does the real work.
+  See [guest-architecture.md](guest-architecture.md) for the protocol.
 - **Curation / index authoring, health-checks / "linting"** (future). Maintaining
   the wiki, rolling up indexes, finding inconsistencies, imputing gaps, proposing
   new article candidates and connections.
@@ -496,9 +458,7 @@ The end-to-end loop, mostly agent-driven:
 
 Deliberately not built yet, with the seam that anticipates each:
 
-- **`glin init` / `glin upgrade`** — deferred until the template/structure
-  stabilizes; the ownership model already makes them safe to add later.
-- **Extraction and curation skills** — extraction is the immediate next piece.
+- **Curation skills.**
 - **Media ingestion (audio / video; linked PDFs)** — direct PDF fetch targets are
   supported (`document.pdf` + `meta.json`; extract via unpdf → `type: Paper`).
   PDFs/audio/video linked from HTML pages are still only reported in `linkedMedia`
@@ -509,9 +469,9 @@ Deliberately not built yet, with the seam that anticipates each:
   whether a stripped `read` of an index is small enough for the agent to read
   directly. Recurring difficulty there is the signal to build it.
 - **Embedding / vector search** — only if structural retrieval proves insufficient.
-- **A custom top-level binary and/or web UI** — via Pi's SDK/RPC. Reading and
+- **A web UI.** Reading and
   rendering can be fully static; only write-back and curation need something
-  running, and that "something" is currently the on-demand Pi agent, not a
+  running, and that "something" is currently the user's on-demand agent, not a
   persistent server. A server with a web front-end is optional sugar layered on
   top, deferred until the CLI-plus-TUI loop reveals what it actually needs.
 - **Obsidian (or other) as a viewer** — a strong candidate for browsing the
