@@ -4002,9 +4002,9 @@ function encodeXML(input) {
       last = index + 1;
       continue;
     }
-    const cp2 = getCodePoint(input, index);
-    out += `&#x${cp2.toString(16)};`;
-    if (cp2 !== char)
+    const cp = getCodePoint(input, index);
+    out += `&#x${cp.toString(16)};`;
+    if (cp !== char)
       index++;
     last = index + 1;
   }
@@ -4187,9 +4187,9 @@ function encodeHTMLTrieRe(bitset, input) {
       node = node.value;
     }
     if (node === void 0) {
-      const cp2 = getCodePoint(input, index);
-      out += `&#x${cp2.toString(16)};`;
-      if (cp2 !== char)
+      const cp = getCodePoint(input, index);
+      out += `&#x${cp.toString(16)};`;
+      if (cp !== char)
         index++;
       last = index + 1;
     } else {
@@ -5602,9 +5602,9 @@ var require_encode = __commonJS({
           ret += next;
           lastIdx = i + 1;
         } else {
-          var cp2 = (0, escape_js_1.getCodePoint)(str, i);
-          ret += "&#x".concat(cp2.toString(16), ";");
-          lastIdx = regExp.lastIndex += Number(cp2 !== char);
+          var cp = (0, escape_js_1.getCodePoint)(str, i);
+          ret += "&#x".concat(cp.toString(16), ";");
+          lastIdx = regExp.lastIndex += Number(cp !== char);
         }
       }
       return ret + str.substr(lastIdx);
@@ -6574,10 +6574,10 @@ var require_helpers = __commonJS({
         return !arr.includes(node, i + 1);
       });
       nodes.sort(function(a, b) {
-        var relative = compareDocumentPosition(a, b);
-        if (relative & DocumentPosition.PRECEDING) {
+        var relative2 = compareDocumentPosition(a, b);
+        if (relative2 & DocumentPosition.PRECEDING) {
           return -1;
-        } else if (relative & DocumentPosition.FOLLOWING) {
+        } else if (relative2 & DocumentPosition.FOLLOWING) {
           return 1;
         }
         return 0;
@@ -17907,10 +17907,28 @@ function classifyLinkedUrl(absolute) {
 }
 
 // src/lib/kb.ts
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+var BEGIN_GLIN = "<!-- BEGIN GLIN -->";
+var END_GLIN = "<!-- END GLIN -->";
 function resolveBaseDir(baseDir) {
-  return baseDir ? resolve(process.cwd(), baseDir) : process.cwd();
+  const root = baseDir ? resolve(process.cwd(), baseDir) : process.cwd();
+  const agentsPath = join(root, "AGENTS.md");
+  if (existsSync(agentsPath)) {
+    const agents = readFileSync(agentsPath, "utf8");
+    const start = agents.indexOf(BEGIN_GLIN);
+    const end = agents.indexOf(END_GLIN);
+    if (start !== -1 && end > start) {
+      const version = agents.slice(start, end).match(/<!-- glin-version: (\d+\.\d+\.\d+) -->/)?.[1];
+      const current = package_default.version.split(".").map(Number);
+      const stamped = (version ?? "0.0.0").split(".").map(Number);
+      const difference = stamped.findIndex((part, i) => part !== current[i]);
+      if (!version || difference !== -1 && stamped[difference] < current[difference]) {
+        console.error(`glin: this KB was stamped by glin ${version ?? "unversioned"}; run glin upgrade`);
+      }
+    }
+  }
+  return root;
 }
 function requireBaseDir(baseDir) {
   const root = resolveBaseDir(baseDir);
@@ -18329,8 +18347,8 @@ stylesStripped, and archivePath.`
 
 // src/lib/stamp.ts
 import { existsSync as existsSync5 } from "node:fs";
-import { cp, mkdir as mkdir2, readdir, readFile as readFile2, symlink, unlink, writeFile as writeFile2 } from "node:fs/promises";
-import { join as join5 } from "node:path";
+import { mkdir as mkdir2, readFile as readFile2, writeFile as writeFile2 } from "node:fs/promises";
+import { join as join5, relative } from "node:path";
 
 // src/lib/paths.ts
 import { existsSync as existsSync4 } from "node:fs";
@@ -18340,14 +18358,13 @@ var moduleDir = dirname(fileURLToPath(import.meta.url));
 var SKILL_ROOT = existsSync4(join4(moduleDir, "..", "SKILL.md")) ? join4(moduleDir, "..") : join4(moduleDir, "..", "..", "skills", "glin");
 
 // src/lib/stamp.ts
-var BEGIN_GLIN = "<!-- BEGIN GLIN -->";
-var END_GLIN = "<!-- END GLIN -->";
 async function initKnowledgeBase(directory) {
   const root = resolveBaseDir(directory);
-  const piDir = join5(root, ".pi");
-  if (existsSync5(piDir)) {
+  const agentsPath = join5(root, "AGENTS.md");
+  const existing = existsSync5(agentsPath) ? await readFile2(agentsPath, "utf8") : void 0;
+  if (existing?.includes(BEGIN_GLIN)) {
     throw new Error(
-      `.pi/ already exists in ${root}; refusing to init. Use glin upgrade to refresh tool-owned content.`
+      `AGENTS.md already has a glin block in ${root}; use glin upgrade to refresh tool-owned content.`
     );
   }
   await mkdir2(root, { recursive: true });
@@ -18356,95 +18373,60 @@ async function initKnowledgeBase(directory) {
     await mkdir2(join5(root, dir), { recursive: true });
     created.push(`${dir}/`);
   }
-  const stamped = [];
-  await mkdir2(piDir, { recursive: true });
-  created.push(".pi/");
-  const systemSrc = join5(templatesRoot(), "system-prompt.md");
-  const systemDest = join5(piDir, "SYSTEM.md");
-  await writeFile2(systemDest, await readFile2(systemSrc));
-  stamped.push(".pi/SYSTEM.md");
-  const agentsSrc = join5(templatesRoot(), "agent-prompt.md");
-  const agentsDest = join5(root, "AGENTS.md");
-  await writeFile2(agentsDest, await readFile2(agentsSrc));
-  stamped.push("AGENTS.md");
-  const indexSrc = join5(templatesRoot(), "index.md");
-  const indexDest = join5(root, "index.md");
-  await writeFile2(indexDest, await readFile2(indexSrc));
-  stamped.push("index.md");
-  stamped.push(...await stampSkills(root));
-  stamped.push(await linkExtension(root));
+  const template = await agentsTemplate(root);
+  await writeFile2(
+    agentsPath,
+    existing === void 0 ? template : appendText(existing, extractManagedBlock(template))
+  );
+  const stamped = ["AGENTS.md"];
+  const indexPath = join5(root, "index.md");
+  if (!existsSync5(indexPath)) {
+    await writeFile2(indexPath, await readFile2(join5(SKILL_ROOT, "templates", "index.md")));
+    stamped.push("index.md");
+  }
+  await stampSupportFiles(root);
+  stamped.push("CLAUDE.md", ".gitignore");
   return { path: root, created, stamped };
 }
 async function upgradeKnowledgeBase(directory) {
   const root = resolveBaseDir(directory);
   const agentsPath = join5(root, "AGENTS.md");
   if (!existsSync5(agentsPath)) {
-    throw new Error(
-      `AGENTS.md not found in ${root}; not a glin knowledge base?`
-    );
+    throw new Error(`AGENTS.md not found in ${root}; not a glin knowledge base?`);
   }
-  const refreshed = [];
-  await mkdir2(join5(root, ".pi"), { recursive: true });
-  const systemSrc = join5(templatesRoot(), "system-prompt.md");
-  await writeFile2(join5(root, ".pi", "SYSTEM.md"), await readFile2(systemSrc));
-  refreshed.push(".pi/SYSTEM.md");
-  const templateAgents = await readFile2(
-    join5(templatesRoot(), "agent-prompt.md"),
-    "utf8"
-  );
-  const managed = extractManagedBlock(templateAgents);
+  const managed = extractManagedBlock(await agentsTemplate(root));
   const existing = await readFile2(agentsPath, "utf8");
   await writeFile2(agentsPath, replaceManagedBlock(existing, managed));
-  refreshed.push("AGENTS.md (managed block)");
-  refreshed.push(...await stampSkills(root));
-  refreshed.push(await linkExtension(root));
-  return { path: root, refreshed };
+  await stampSupportFiles(root);
+  return { path: root, refreshed: ["AGENTS.md (managed block)", "CLAUDE.md", ".gitignore"] };
 }
 var SKELETON_DIRS = ["raw", "sources", "wiki", "assets"];
-function templatesRoot() {
-  return join5(SKILL_ROOT, "templates");
+async function agentsTemplate(root) {
+  const template = await readFile2(join5(SKILL_ROOT, "templates", "agents-md.md"), "utf8");
+  const script = relative(root, join5(SKILL_ROOT, "scripts", "glin.mjs"));
+  const quotedScript = /^[a-zA-Z0-9_./-]+$/.test(script) ? script : `'${script.replaceAll("'", "'\\''")}'`;
+  return template.replaceAll("{{GLIN_VERSION}}", package_default.version).replaceAll("{{GLIN_COMMAND}}", `node ${quotedScript}`);
 }
-function extensionRoot() {
-  return join5(SKILL_ROOT, "..", "..", "extension");
+async function stampSupportFiles(root) {
+  await appendMissingLines(join5(root, "CLAUDE.md"), ["@AGENTS.md"]);
+  await appendMissingLines(join5(root, ".gitignore"), [".claude/skills/", ".agents/skills/", ".glin/work/"]);
 }
-async function stampSkills(kbRoot) {
-  const srcSkills = join5(templatesRoot(), "skills");
-  const destSkills = join5(kbRoot, ".pi", "skills");
-  await mkdir2(destSkills, { recursive: true });
-  const names = (await readdir(srcSkills, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort();
-  const stamped = [];
-  for (const name of names) {
-    const dest = join5(destSkills, name);
-    await cp(join5(srcSkills, name), dest, { recursive: true, force: true });
-    stamped.push(`.pi/skills/${name}`);
+async function appendMissingLines(path, lines) {
+  const existing = existsSync5(path) ? await readFile2(path, "utf8") : "";
+  const present = new Set(existing.split(/\r?\n/).map((line) => line.trimEnd()));
+  const missing = lines.filter((line) => !present.has(line));
+  if (missing.length > 0) {
+    await writeFile2(path, existing + (existing && !existing.endsWith("\n") ? "\n" : "") + missing.join("\n") + "\n");
   }
-  return stamped;
 }
-async function linkExtension(kbRoot) {
-  const extensionsDir = join5(kbRoot, ".pi", "extensions");
-  await mkdir2(extensionsDir, { recursive: true });
-  const linkPath = join5(extensionsDir, "glin");
-  const target = extensionRoot();
-  if (!existsSync5(target)) {
-    throw new Error(`glin extension not found at ${target}`);
-  }
-  try {
-    await unlink(linkPath);
-  } catch (err) {
-    if (err.code !== "ENOENT") {
-      throw err;
-    }
-  }
-  await symlink(target, linkPath);
-  return ".pi/extensions/glin";
+function appendText(existing, text) {
+  return existing + (existing && !existing.endsWith("\n") ? "\n" : "") + "\n" + text + "\n";
 }
 function extractManagedBlock(text) {
   const start = text.indexOf(BEGIN_GLIN);
   const end = text.indexOf(END_GLIN);
   if (start === -1 || end === -1 || end < start) {
-    throw new Error(
-      `missing ${BEGIN_GLIN} \u2026 ${END_GLIN} markers`
-    );
+    throw new Error(`missing ${BEGIN_GLIN} \u2026 ${END_GLIN} markers`);
   }
   return text.slice(start, end + END_GLIN.length);
 }
@@ -18452,9 +18434,7 @@ function replaceManagedBlock(text, block) {
   const start = text.indexOf(BEGIN_GLIN);
   const end = text.indexOf(END_GLIN);
   if (start === -1 || end === -1 || end < start) {
-    throw new Error(
-      `AGENTS.md missing ${BEGIN_GLIN} \u2026 ${END_GLIN} markers; cannot upgrade managed block`
-    );
+    throw new Error(`AGENTS.md missing ${BEGIN_GLIN} \u2026 ${END_GLIN} markers; cannot upgrade managed block`);
   }
   return text.slice(0, start) + block + text.slice(end + END_GLIN.length);
 }
@@ -18464,11 +18444,11 @@ function registerInitCommand(program3) {
   program3.command("init").summary("Initialize a new knowledge base").description(
     `Initialize a new knowledge base at the given directory (default: cwd).
 
-Creates the KB skeleton (raw/ sources/ wiki/ assets/), stamps AGENTS.md,
-index.md, .pi/SYSTEM.md, and .pi/skills/ from glin's templates, and symlinks
-.pi/extensions/glin to the installed glin extension.
+Creates raw/ sources/ wiki/ assets/, index.md, AGENTS.md with a versioned
+glin-managed block, a CLAUDE.md import, and skill/work-directory .gitignore entries.
+Existing index.md and human instructions are preserved; no skills or harness settings are installed.
 
-Refuses if .pi/ already exists \u2014 use glin upgrade to refresh tool-owned content.
+Refuses if AGENTS.md already has a glin block \u2014 use glin upgrade to refresh it.
 Does not run git init. AGENTS.md placeholders are left for you to fill in.`
   ).argument("[directory]", "Target directory", ".").action(async (directory) => {
     try {
@@ -18582,12 +18562,12 @@ title) goes to stderr.`
 
 // src/lib/reindex.ts
 import { existsSync as existsSync7 } from "node:fs";
-import { readdir as readdir3, readFile as readFile3, unlink as unlink2, writeFile as writeFile3 } from "node:fs/promises";
+import { readdir as readdir2, readFile as readFile3, unlink, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join7 } from "node:path";
 
 // src/lib/concepts.ts
 import { existsSync as existsSync6 } from "node:fs";
-import { readdir as readdir2 } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join as join6 } from "node:path";
 var CONCEPT_TREES = ["sources", "wiki"];
 var RESERVED_MD = /* @__PURE__ */ new Set(["index.md", "log.md"]);
@@ -18620,7 +18600,7 @@ function posixJoin(...parts) {
   return parts.filter(Boolean).join("/");
 }
 async function walkDir(absDir, relDir, files) {
-  const dirents = await readdir2(absDir, { withFileTypes: true });
+  const dirents = await readdir(absDir, { withFileTypes: true });
   for (const dirent of dirents) {
     if (dirent.name.startsWith(".")) {
       continue;
@@ -18686,7 +18666,7 @@ async function reindex(options = {}) {
   return { written: result.written };
 }
 async function reindexDir(absDir, relDir, opts) {
-  const dirents = await readdir3(absDir, { withFileTypes: true });
+  const dirents = await readdir2(absDir, { withFileTypes: true });
   const written = [];
   const entries = [];
   if (opts.isRoot) {
@@ -18735,7 +18715,7 @@ async function reindexDir(absDir, relDir, opts) {
   const body = formatIndexFile({ isRoot: opts.isRoot, lead: leadBlock, entries });
   if (body === "") {
     if (existsSync7(indexPath)) {
-      await unlink2(indexPath);
+      await unlink(indexPath);
     }
     return { written, lead };
   }
@@ -19252,9 +19232,9 @@ function registerUpgradeCommand(program3) {
   program3.command("upgrade").summary("Refresh glin-owned content in an existing knowledge base").description(
     `Refresh tool-owned content in an existing knowledge base (default: cwd).
 
-Overwrites .pi/SYSTEM.md and .pi/skills/ from glin's templates, regenerates only
-the delimited glin-managed block inside AGENTS.md (human-owned sections above
-the markers are left untouched), and refreshes the .pi/extensions/glin symlink.
+Regenerates the versioned glin-managed block inside AGENTS.md, preserving all
+human-owned content outside the markers. Adds a CLAUDE.md import and missing
+skill/work-directory .gitignore entries. Does not touch skills or .pi/.
 
 Requires AGENTS.md with BEGIN/END GLIN markers. Does not touch index.md or
 skeleton directories.`

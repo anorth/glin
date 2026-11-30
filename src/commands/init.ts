@@ -8,11 +8,11 @@ export function registerInitCommand(program: Command): void {
     .description(
       `Initialize a new knowledge base at the given directory (default: cwd).
 
-Creates the KB skeleton (raw/ sources/ wiki/ assets/), stamps AGENTS.md,
-index.md, .pi/SYSTEM.md, and .pi/skills/ from glin's templates, and symlinks
-.pi/extensions/glin to the installed glin extension.
+Creates raw/ sources/ wiki/ assets/, index.md, AGENTS.md with a versioned
+glin-managed block, a CLAUDE.md import, and skill/work-directory .gitignore entries.
+Existing index.md and human instructions are preserved; no skills or harness settings are installed.
 
-Refuses if .pi/ already exists — use glin upgrade to refresh tool-owned content.
+Refuses if AGENTS.md already has a glin block — use glin upgrade to refresh it.
 Does not run git init. AGENTS.md placeholders are left for you to fill in.`,
     )
     .argument("[directory]", "Target directory", ".")

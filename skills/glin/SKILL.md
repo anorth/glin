@@ -38,15 +38,10 @@ Read the relevant procedure before starting:
 | Fetch an article/PDF URL, or select articles from an index page | [fetch.md](fetch.md) |
 | Discover sources for a topic without a URL | [discover.md](discover.md) |
 | Extract archived material into sources/ | Currently requires the glin Pi extension; see [the extraction procedure](templates/skills/extract/SKILL.md) |
-| Set up a KB | `init [directory]` via the checkout's script (see below) |
-| Refresh a KB's glin conventions | `upgrade [directory]` via the checkout's script (see below) |
+| Set up a KB | `glin init [directory]` |
+| Refresh a KB's glin conventions | `glin upgrade [directory]` |
 | Search sources/ and wiki/ | `glin search "<query>"` |
 | Regenerate navigation after changing nodes | `glin index` (alias `reindex`) |
-
-Init and upgrade still stamp the Pi extension in this release.
-Run them with `node <glin-checkout>/skills/glin/scripts/glin.mjs init [directory]`
-or `node <glin-checkout>/skills/glin/scripts/glin.mjs upgrade [directory]`.
-An installed skill copy cannot locate the checkout's extension.
 
 Fetching archives originals into `raw/`; extraction into `sources/` is a separate step.
 Use `glin read` for pages you only need to inspect, such as listings.

@@ -8,9 +8,9 @@ export function registerUpgradeCommand(program: Command): void {
     .description(
       `Refresh tool-owned content in an existing knowledge base (default: cwd).
 
-Overwrites .pi/SYSTEM.md and .pi/skills/ from glin's templates, regenerates only
-the delimited glin-managed block inside AGENTS.md (human-owned sections above
-the markers are left untouched), and refreshes the .pi/extensions/glin symlink.
+Regenerates the versioned glin-managed block inside AGENTS.md, preserving all
+human-owned content outside the markers. Adds a CLAUDE.md import and missing
+skill/work-directory .gitignore entries. Does not touch skills or .pi/.
 
 Requires AGENTS.md with BEGIN/END GLIN markers. Does not touch index.md or
 skeleton directories.`,
