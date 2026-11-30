@@ -22,7 +22,7 @@ node <skill-dir>/scripts/glin.mjs <cmd>
 
 Replace `<skill-dir>` with the directory containing this `SKILL.md`.
 Run commands from the KB root.
-For another directory, use `--base-dir <kb-root>` with fetch, search, and index;
+For another directory, use `--base-dir <kb-root>` with fetch, extract, search, and index;
 init and upgrade take a positional directory instead.
 Node.js 22.19 or newer is required; no package installation is needed.
 Use `glin --help` and `glin <cmd> --help` for command options.
@@ -37,7 +37,7 @@ Read the relevant procedure before starting:
 | --- | --- |
 | Fetch an article/PDF URL, or select articles from an index page | [fetch.md](fetch.md) |
 | Discover sources for a topic without a URL | [discover.md](discover.md) |
-| Extract archived material into sources/ | Currently requires the glin Pi extension; see [the extraction procedure](templates/skills/extract/SKILL.md) |
+| Extract archived material into sources/ | [extract.md](extract.md) |
 | Set up a KB | `glin init [directory]` |
 | Refresh a KB's glin conventions | `glin upgrade [directory]` |
 | Search sources/ and wiki/ | `glin search "<query>"` |

@@ -15,7 +15,9 @@ extract({
 ```
 
 `archive` and `output` are KB-relative. Default model: `openai/gpt-5.6-luna`
-(optional `model` override). Prompts: `extract-prompt.md`, `summary-prompt.md`.
+(optional `model` override).
+Prompts live in [`skills/glin/prompts/`](../skills/glin/prompts/):
+`extract-html.md`, `extract-pdf.md`, and `summary.md`.
 
 ## Subagent
 
@@ -63,8 +65,6 @@ Pi loads TypeScript via `jiti` (no build). Pi packages are root `devDependencies
 extension/
   index.ts              # extract + subagent
   extract.ts            # extract tool
-  extract-prompt.md
-  summary-prompt.md
   agents.ts / agents/   # subagent runner + optional named agents (empty)
   README.md
 ```

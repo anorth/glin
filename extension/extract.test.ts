@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -92,7 +91,7 @@ describe("runExtract", () => {
     return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
   }
 
-  it("happy path writes frontmatter, body, and adopted assets", async () => {
+  it("HTML compatibility", async () => {
     const kbRoot = await setupKb({
       author: "Ada Lovelace",
       publication: "Example Journal",
@@ -146,139 +145,7 @@ describe("runExtract", () => {
     );
   });
 
-  it("no leading H1", async () => {
-    const kbRoot = await setupKb();
-    const result = await runExtract(
-      { archive: ARCHIVE, output: OUTPUT },
-      undefined,
-      undefined,
-      { cwd: kbRoot },
-      { modelCall: modelCallReturning("Just a paragraph.\n") },
-    );
-
-    expect(result.isError).toBe(true);
-    expect(result.content[0]).toMatchObject({
-      type: "text",
-      text: expect.stringContaining("H1"),
-    });
-    expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
-  });
-
-  it("adoption miss", async () => {
-    const kbRoot = await setupKb({ image: false });
-    const body = [
-      "# My Post",
-      "",
-      `![missing](images/${PNG_HASH}.png)`,
-    ].join("\n");
-
-    const result = await runExtract(
-      { archive: ARCHIVE, output: OUTPUT },
-      undefined,
-      undefined,
-      { cwd: kbRoot },
-      { modelCall: modelCallReturning(body) },
-    );
-
-    expect(result.isError).toBe(true);
-    expect(result.content[0]).toMatchObject({
-      type: "text",
-      text: expect.stringContaining("asset adoption failed"),
-    });
-    expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
-  });
-
-  it("invalid image refs", async () => {
-    const kbRoot = await setupKb();
-    const body = [
-      "# My Post",
-      "",
-      "![remote](https://example.test/x.png)",
-    ].join("\n");
-
-    const result = await runExtract(
-      { archive: ARCHIVE, output: OUTPUT },
-      undefined,
-      undefined,
-      { cwd: kbRoot },
-      { modelCall: modelCallReturning(body) },
-    );
-
-    expect(result.isError).toBe(true);
-    expect(result.content[0]).toMatchObject({
-      type: "text",
-      text: expect.stringContaining("Invalid image refs"),
-    });
-    expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
-  });
-
-  it("path escape", async () => {
-    const kbRoot = await setupKb();
-    let called = 0;
-    const modelCall: ExtractModelCall = async () => {
-      called += 1;
-      return { text: "# X", usage: zeroUsage() };
-    };
-
-    const result = await runExtract(
-      { archive: ARCHIVE, output: "../outside.md" },
-      undefined,
-      undefined,
-      { cwd: kbRoot },
-      { modelCall },
-    );
-
-    expect(result.isError).toBe(true);
-    expect(called).toBe(0);
-    expect(result.content[0]).toMatchObject({
-      type: "text",
-      text: expect.stringMatching(/Invalid output path|must be under sources/),
-    });
-  });
-
-  it("omits author when absent from meta", async () => {
-    const kbRoot = await setupKb();
-    const body = ["# My Post", "", "Hello."].join("\n");
-
-    const result = await runExtract(
-      { archive: ARCHIVE, output: OUTPUT },
-      undefined,
-      undefined,
-      { cwd: kbRoot },
-      { modelCall: modelCallReturning(body) },
-    );
-
-    expect(result.isError).toBeFalsy();
-    const written = await readFile(join(kbRoot, OUTPUT), "utf8");
-    expect(written).not.toMatch(/^author:/m);
-    expect(written).not.toMatch(/^publication:/m);
-    expect(written).toContain('title: "My Post"');
-  });
-
-  it("infers author and publication from description call when meta omits them", async () => {
-    const kbRoot = await setupKb();
-    const body = ["# My Post", "", "Hello."].join("\n");
-
-    const result = await runExtract(
-      { archive: ARCHIVE, output: OUTPUT },
-      undefined,
-      undefined,
-      { cwd: kbRoot },
-      {
-        modelCall: modelCallReturning(body, {
-          author: "Grace Hopper",
-          publication: "Naval Review",
-        }),
-      },
-    );
-
-    expect(result.isError).toBeFalsy();
-    const written = await readFile(join(kbRoot, OUTPUT), "utf8");
-    expect(written).toContain('author: "Grace Hopper"');
-    expect(written).toContain('publication: "Naval Review"');
-  });
-
-  it("PDF archive extracts to type Paper", async () => {
+  it("PDF compatibility", async () => {
     kbDir = await mkdtemp(join(tmpdir(), "glin-extract-pdf-"));
     const archiveRel = "raw/example.com/paper.pdf";
     const outputRel = "sources/example.com/Hello Paper.md";

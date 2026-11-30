@@ -2,6 +2,7 @@
 
 import { Command } from "commander";
 import pkg from "../package.json" with { type: "json" };
+import { registerExtractCommand } from "./commands/extract.js";
 import { registerFetchCommand } from "./commands/fetch.js";
 import { registerInitCommand } from "./commands/init.js";
 import { registerReadCommand } from "./commands/read.js";
@@ -21,6 +22,7 @@ program
     "Knowledge base root containing raw/ (default: current working directory)",
   );
 
+registerExtractCommand(program);
 registerFetchCommand(program);
 registerReadCommand(program);
 registerWebSearchCommand(program);

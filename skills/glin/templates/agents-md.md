@@ -139,6 +139,9 @@ Use each command's `--help` for options, and the `glin` skill for detailed proce
 
 - `glin fetch <url>` archives a page with localized images, or a PDF, into `raw/`.
   PDFs linked from HTML are listed in `linkedMedia`; fetch those URLs separately.
+- `glin extract prepare <archive> <output>` stages an extraction job from `raw/` for an agent.
+- `glin extract finish <workDir>` builds frontmatter, adopts images, and writes the source after the agent writes body and fields.
+  Follow the glin skill's extraction procedure for the middle step.
 - `glin read <url>` prints cleaned content without writing files; use for listings you only need to inspect.
 - `glin web-search <query>` discovers URLs via Exa when harness search is unavailable.
   Use snippets for triage only; fetch selected URLs rather than archiving snippets.

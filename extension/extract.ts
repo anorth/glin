@@ -32,20 +32,22 @@ import {
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
-import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { Type } from "typebox";
 
-import { adoptSourceAssets, findInvalidSourceImageRefs } from "../src/lib/assets.ts";
-import { extractPdfText } from "../src/lib/pdf.ts";
+import {
+  inspectExtractArchive,
+  leadingH1Title,
+  readExtractInput,
+  writeExtractedSource,
+} from "../src/lib/extract.ts";
+import { SKILL_ROOT } from "../src/lib/paths.ts";
 
 const DEFAULT_MODEL = "openai/gpt-5.6-luna";
-const EXTENSION_DIR = dirname(fileURLToPath(import.meta.url));
-const EXTRACT_PROMPT_PATH = join(EXTENSION_DIR, "extract-prompt.md");
-const EXTRACT_PDF_PROMPT_PATH = join(EXTENSION_DIR, "extract-pdf-prompt.md");
-const SUMMARY_PROMPT_PATH = join(EXTENSION_DIR, "summary-prompt.md");
+const EXTRACT_PROMPT_PATH = join(SKILL_ROOT, "prompts", "extract-html.md");
+const EXTRACT_PDF_PROMPT_PATH = join(SKILL_ROOT, "prompts", "extract-pdf.md");
+const SUMMARY_PROMPT_PATH = join(SKILL_ROOT, "prompts", "summary.md");
 
 const ExtractParams = Type.Object({
   archive: Type.String({
@@ -82,17 +84,6 @@ type ExtractDetails = {
   adopted?: string[];
   deduplicated?: string[];
   usage?: UsageStats;
-};
-
-/** Fields we read from meta.json for programmatic frontmatter. */
-type ArchiveMeta = {
-  sourceUrl?: unknown;
-  finalUrl?: unknown;
-  canonicalUrl?: unknown;
-  fetched?: unknown;
-  title?: unknown;
-  author?: unknown;
-  publication?: unknown;
 };
 
 type ExtractToolResult = AgentToolResult<ExtractDetails>;
@@ -224,83 +215,16 @@ export async function runExtract(
     });
   };
 
-  const archiveRel = normalizeKbRelative(params.archive);
-  if (!archiveRel) {
-    return fail(
-      `Invalid archive path (must be KB-relative, no ..): ${params.archive}`,
-    );
-  }
-  if (!archiveRel.startsWith("raw/")) {
-    return fail(`Archive path must be under raw/: ${archiveRel}`);
-  }
-  const outputRel = normalizeKbRelative(params.output);
-  if (!outputRel) {
-    return fail(
-      `Invalid output path (must be KB-relative, no ..): ${params.output}`,
-    );
-  }
-  if (!outputRel.startsWith("sources/")) {
-    return fail(`Output path must be under sources/: ${outputRel}`);
-  }
-  if (!outputRel.endsWith(".md")) {
-    return fail(`Output path must end in .md: ${outputRel}`);
-  }
-
-  const kbRoot = resolve(ctx.cwd);
-  const archivePath = resolveWithinKb(kbRoot, archiveRel);
-  if (!archivePath) {
-    return fail(`Archive path escapes KB root: ${archiveRel}`);
-  }
-  const outputPath = resolveWithinKb(kbRoot, outputRel);
-  if (!outputPath) {
-    return fail(`Output path escapes KB root: ${outputRel}`);
-  }
-
-  const metaPath = join(archivePath, "meta.json");
-  const htmlPath = join(archivePath, "index.html");
-  const pdfPath = join(archivePath, "document.pdf");
-  const hasHtml = existsSync(htmlPath);
-  const hasPdf = existsSync(pdfPath);
-  if (!existsSync(archivePath) || !existsSync(metaPath) || (!hasHtml && !hasPdf)) {
-    return fail(
-      `Archive incomplete or missing (need meta.json + index.html or document.pdf): ${archiveRel}`,
-    );
-  }
-
-  const archiveKind: "html" | "pdf" = hasHtml ? "html" : "pdf";
-  const sourceType = archiveKind === "pdf" ? "Paper" : "Article";
-
-  let meta: ArchiveMeta;
-  let bodySource: { fileName: string; content: string; extractPromptPath: string; userCue: string };
+  let archive: Awaited<ReturnType<typeof inspectExtractArchive>>;
+  let input: string;
   try {
-    meta = JSON.parse(await readFile(metaPath, "utf8")) as ArchiveMeta;
-    if (archiveKind === "html") {
-      bodySource = {
-        fileName: `${archiveRel}/index.html`,
-        content: await readFile(htmlPath, "utf8"),
-        extractPromptPath: EXTRACT_PROMPT_PATH,
-        userCue:
-          "Extract the main content of this HTML page into faithful markdown.\nReturn only the markdown body (no frontmatter). Start with an H1 title.",
-      };
-    } else {
-      emit("Extracting PDF text…");
-      const pdfBytes = new Uint8Array(await readFile(pdfPath));
-      const pdfText = await extractPdfText(pdfBytes);
-      if (!pdfText) {
-        return fail(`PDF text extraction produced no text: ${archiveRel}/document.pdf`);
-      }
-      bodySource = {
-        fileName: `${archiveRel}/document.pdf.txt`,
-        content: pdfText,
-        extractPromptPath: EXTRACT_PDF_PROMPT_PATH,
-        userCue:
-          "Extract the main content of this PDF into faithful markdown.\nReturn only the markdown body (no frontmatter). Start with an H1 title.",
-      };
-    }
+    archive = await inspectExtractArchive(resolve(ctx.cwd), params.archive, params.output);
+    if (archive.kind === "pdf") emit("Extracting PDF text…");
+    input = await readExtractInput(archive);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return fail(`Failed to read archive files: ${message}`);
+    return fail(error instanceof Error ? error.message : String(error));
   }
+  const isPdf = archive.kind === "pdf";
 
   const modelSpec = params.model?.trim() || DEFAULT_MODEL;
   details.model = modelSpec;
@@ -319,15 +243,15 @@ export async function runExtract(
 
   let bodyMarkdown: string;
   try {
-    const extractPrompt = await readFile(bodySource.extractPromptPath, "utf8");
+    const extractPrompt = await readFile(isPdf ? EXTRACT_PDF_PROMPT_PATH : EXTRACT_PROMPT_PATH, "utf8");
     const result = await modelCall({
       systemPrompt: extractPrompt,
       userPrompt: [
-        `<file name="${bodySource.fileName}">`,
-        bodySource.content,
+        `<file name="${archive.archiveRel}/${isPdf ? "document.pdf.txt" : "index.html"}">`,
+        input,
         "</file>",
         "",
-        bodySource.userCue,
+        `Extract the main content of this ${isPdf ? "PDF" : "HTML page"} into faithful markdown.\nReturn only the markdown body (no frontmatter). Start with an H1 title.`,
       ].join("\n"),
       signal,
       onText: emit,
@@ -357,9 +281,7 @@ export async function runExtract(
 
   emit("Summarizing…");
 
-  let descriptionText: string;
-  let inferredAuthor: string | null = null;
-  let inferredPublication: string | null = null;
+  let fieldsText: string;
   try {
     const summaryPrompt = await readFile(SUMMARY_PROMPT_PATH, "utf8");
     const result = await modelCall({
@@ -376,15 +298,7 @@ export async function runExtract(
     if (result.error) {
       return fail(result.error);
     }
-    const parsed = parseSummaryPayload(result.text);
-    if (!parsed) {
-      return fail(
-        "Summary model returned invalid JSON (need description, author, publication).",
-      );
-    }
-    descriptionText = parsed.description;
-    inferredAuthor = parsed.author;
-    inferredPublication = parsed.publication;
+    fieldsText = result.text;
   } catch (error) {
     if (signal?.aborted) {
       return fail("Extract was aborted.");
@@ -395,61 +309,18 @@ export async function runExtract(
 
   emit("Adopting assets…");
 
-  const adoption = await adoptSourceAssets({
-    markdown: bodyMarkdown,
-    archivePath,
-    kbRoot,
-  });
-  details.adopted = adoption.adopted;
-  details.deduplicated = adoption.deduplicated;
-
-  const invalidRefs = findInvalidSourceImageRefs(adoption.markdown, kbRoot);
-  if (adoption.errors.length > 0 || invalidRefs.length > 0) {
-    const parts: string[] = ["Extraction aborted: asset adoption failed."];
-    if (adoption.errors.length > 0) {
-      parts.push(`Errors:\n- ${adoption.errors.join("\n- ")}`);
-    }
-    if (invalidRefs.length > 0) {
-      parts.push(
-        `Invalid image refs (need /assets/<file> on disk, or data:/blob:):\n- ${invalidRefs.join("\n- ")}`,
-      );
-    }
-    return fail(parts.join("\n"));
+  let completed: Awaited<ReturnType<typeof writeExtractedSource>>;
+  try {
+    completed = await writeExtractedSource(archive, bodyMarkdown, fieldsText);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
   }
-  bodyMarkdown = adoption.markdown;
-
-  const title = h1Title;
-
-  const sourceUrl = resolveSourceUrl(meta);
-  if (!sourceUrl) {
-    return fail(
-      "meta.json missing usable sourceUrl / finalUrl / canonicalUrl.",
-    );
-  }
-  const fetched = fetchedDate(meta.fetched);
-  if (!fetched) {
-    return fail("meta.json missing usable fetched timestamp.");
-  }
-
-  const frontmatter = buildSourceFrontmatter({
-    type: sourceType,
-    archiveRel,
-    title,
-    // meta.json wins; model fills gaps only
-    author: optionalMetaString(meta.author) ?? inferredAuthor,
-    publication: optionalMetaString(meta.publication) ?? inferredPublication,
-    resource: sourceUrl,
-    fetched,
-    description: descriptionText,
-  });
-  const document = `${frontmatter}\n${bodyMarkdown.trimStart()}`;
-
-  await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, document, "utf8");
+  details.adopted = completed.adopted;
+  details.deduplicated = completed.deduplicated;
 
   const summary = [
-    `Ok: wrote ${outputRel}`,
-    `adopted=${adoption.adopted.length} deduplicated=${adoption.deduplicated.length}`,
+    `Ok: wrote ${completed.output}`,
+    `adopted=${completed.adopted.length} deduplicated=${completed.deduplicated.length}`,
   ];
   if (details.usage) {
     summary.push(
@@ -495,139 +366,6 @@ async function resolveDefaultModelCall(
   return { modelId, modelCall };
 }
 
-/** Build source-node YAML frontmatter from deterministic fields + description. */
-function buildSourceFrontmatter(fields: {
-  type: "Article" | "Paper";
-  archiveRel: string;
-  title: string;
-  author: string | null;
-  publication: string | null;
-  resource: string;
-  fetched: string;
-  description: string;
-}): string {
-  const lines = [
-    "---",
-    `type: ${fields.type}`,
-    `title: ${yamlScalar(fields.title)}`,
-  ];
-  if (fields.author) {
-    lines.push(`author: ${yamlScalar(fields.author)}`);
-  }
-  if (fields.publication) {
-    lines.push(`publication: ${yamlScalar(fields.publication)}`);
-  }
-  lines.push(
-    `resource: ${yamlScalar(fields.resource)}`,
-    `fetched: ${yamlScalar(fields.fetched)}`,
-    `raw: ${yamlScalar(`${fields.archiveRel}/`)}`,
-    `description: ${yamlScalar(fields.description)}`,
-    "---",
-    "",
-  );
-  return lines.join("\n");
-}
-
-/** Double-quote YAML scalars via JSON encoding (always safe). */
-function yamlScalar(value: string): string {
-  return JSON.stringify(value);
-}
-
-/** Prefer canonicalUrl, then finalUrl, then sourceUrl. */
-function resolveSourceUrl(meta: ArchiveMeta): string | null {
-  return (
-    optionalMetaString(meta.canonicalUrl) ??
-    optionalMetaString(meta.finalUrl) ??
-    optionalMetaString(meta.sourceUrl)
-  );
-}
-
-/** YYYY-MM-DD from an ISO (or already-date) fetched string. */
-function fetchedDate(value: unknown): string | null {
-  const raw = optionalMetaString(value);
-  if (!raw) return null;
-  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
-  return match ? match[1] : null;
-}
-
-/** Non-empty string from a meta field, else null. */
-function optionalMetaString(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-/** First line of body must be an ATX H1; returns its title text. */
-function leadingH1Title(markdown: string): string | null {
-  const match = markdown.trimStart().match(/^#\s+(.+?)\s*(?:\n|$)/);
-  if (!match) return null;
-  const title = match[1].replace(/\s+#+\s*$/, "").trim();
-  return title.length > 0 ? title : null;
-}
-
-/** Parse summary-model JSON into description + optional author/publication. */
-function parseSummaryPayload(text: string): {
-  description: string;
-  author: string | null;
-  publication: string | null;
-} | null {
-  const raw = stripJsonFences(text.trim());
-  if (!raw) {
-    return null;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return null;
-  }
-  const obj = parsed as Record<string, unknown>;
-  const description = normalizeDescription(
-    typeof obj.description === "string" ? obj.description : "",
-  );
-  if (!description) {
-    return null;
-  }
-  return {
-    description,
-    author: optionalInferredString(obj.author),
-    publication: optionalInferredString(obj.publication),
-  };
-}
-
-/** Allow null / missing / blank; reject non-strings and bare http(s) URLs. */
-function optionalInferredString(value: unknown): string | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  if (typeof value !== "string") {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (!trimmed || /^https?:\/\//i.test(trimmed)) {
-    return null;
-  }
-  return trimmed;
-}
-
-/** Strip optional ``` / ```json fences around model JSON. */
-function stripJsonFences(text: string): string {
-  const fenced = text.match(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i);
-  return fenced ? fenced[1].trim() : text;
-}
-
-/** Collapse description prose to a single plain-text paragraph. */
-function normalizeDescription(text: string): string {
-  return text
-    .trim()
-    .replace(/^["'`]+|["'`]+$/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 function addUsage(
   a: UsageStats | undefined,
   b: UsageStats | undefined,
@@ -641,29 +379,6 @@ function addUsage(
     cacheWrite: a.cacheWrite + b.cacheWrite,
     cost: a.cost + b.cost,
   };
-}
-
-/** Normalize a caller path to a safe KB-relative form, or null if absolute/escaping. */
-function normalizeKbRelative(p: string): string | null {
-  const trimmed = p.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-  if (!trimmed || isAbsolute(trimmed)) {
-    return null;
-  }
-  const segs = trimmed.split("/");
-  if (segs.includes("..") || segs.includes("")) {
-    return null;
-  }
-  return trimmed;
-}
-
-/** Resolve relPath under kbRoot; null if the result would escape the KB. */
-function resolveWithinKb(kbRoot: string, relPath: string): string | null {
-  const resolved = resolve(kbRoot, relPath);
-  const rel = relative(kbRoot, resolved);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
-    return null;
-  }
-  return resolved;
 }
 
 /** Parse provider/id and look up the model in the registry. */
