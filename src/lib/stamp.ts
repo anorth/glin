@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resolveBaseDir } from "./kb.js";
-import { PACKAGE_ROOT } from "./paths.js";
+import { SKILL_ROOT } from "./paths.js";
 
 export const BEGIN_GLIN = "<!-- BEGIN GLIN -->";
 export const END_GLIN = "<!-- END GLIN -->";
@@ -98,11 +98,12 @@ export async function upgradeKnowledgeBase(directory?: string): Promise<UpgradeR
 const SKELETON_DIRS = ["raw", "sources", "wiki", "assets"] as const;
 
 function templatesRoot(): string {
-  return join(PACKAGE_ROOT, "templates");
+  return join(SKILL_ROOT, "templates");
 }
 
 function extensionRoot(): string {
-  return join(PACKAGE_ROOT, "extension");
+  // Temporary: Pi stamping still needs the repo extension until glin-c99.2.
+  return join(SKILL_ROOT, "..", "..", "extension");
 }
 
 async function stampSkills(kbRoot: string): Promise<string[]> {

@@ -75,6 +75,8 @@ Please ask me before adding any new dependencies to the project. Outline some of
 ## Tests
 Please don't add new unit tests unless I ask for them.
 
+Before committing, run `npm run check-bundle` to check that the bundled CLI matches the source.
+
 - Don't attempt literate-style "it('should ...')" test names, use just a very brief description of the test.
 
 ## Code review

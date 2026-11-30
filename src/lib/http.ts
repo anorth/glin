@@ -1,10 +1,4 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { PACKAGE_ROOT } from "./paths.js";
-
-const pkg = JSON.parse(
-  readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8"),
-) as { version: string };
+import pkg from "../../package.json" with { type: "json" };
 
 export const GLIN_USER_AGENT = `glin/${pkg.version}`;
 

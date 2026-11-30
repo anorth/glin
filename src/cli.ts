@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 
 import { Command } from "commander";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import pkg from "../package.json" with { type: "json" };
 import { registerFetchCommand } from "./commands/fetch.js";
 import { registerInitCommand } from "./commands/init.js";
 import { registerReadCommand } from "./commands/read.js";
@@ -10,11 +9,6 @@ import { registerReindexCommand } from "./commands/reindex.js";
 import { registerSearchCommand } from "./commands/search.js";
 import { registerWebSearchCommand } from "./commands/web-search.js";
 import { registerUpgradeCommand } from "./commands/upgrade.js";
-import { PACKAGE_ROOT } from "./lib/paths.js";
-
-const pkg = JSON.parse(
-  readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8"),
-) as { version: string };
 
 const program = new Command();
 

@@ -323,6 +323,8 @@ New:
 
 - Does `npx skills` discover a skill at `skills/glin/SKILL.md` in this repo, and does it copy the whole directory
   (including `scripts/`, `prompts/`, `templates/`)? If not, adjust the layout.
+  Verified for glin-c99.1 with skills 1.9.1: discovers one `glin` skill and copies `scripts/` and `templates/`
+  into both `.claude/skills/glin/` and `.agents/skills/glin/`; no layout adjustment needed.
 - Does the Claude Code agent `tools` field accept a pattern restricting `Bash` to the glin script? If not, use plain `Bash`.
 - What is the current cheap Codex model slug? Docs suggested `gpt-6-luna`; confirm before stamping.
 - Bundle size: unpdf pulls in pdf.js. If the bundle is several MB, consider whether that matters for install or KB clones (it is gitignored in KBs).
