@@ -1,9 +1,11 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { adoptSourceAssets, findInvalidSourceImageRefs } from "./assets.js";
+import { isConceptMarkdown } from "./concepts.js";
 import { requireBaseDir } from "./kb.js";
+import { parseFrontmatter } from "./frontmatter.js";
 import { extractPdfText } from "./pdf.js";
 
 /** Fields we read from meta.json for programmatic frontmatter. */
@@ -22,7 +24,6 @@ type ExtractArchive = {
   archiveRel: string;
   outputRel: string;
   archivePath: string;
-  outputPath: string;
   kind: "html" | "pdf";
   meta: ArchiveMeta;
 };
@@ -54,15 +55,17 @@ export async function inspectExtractArchive(
   if (!archiveRel.startsWith("raw/")) {
     throw new Error(`Archive path must be under raw/: ${archiveRel}`);
   }
-  const outputRel = normalizeKbRelative(output);
-  if (!outputRel) {
+  const normalizedOutput = normalizeKbRelative(output);
+  if (!normalizedOutput) {
     throw new Error(`Invalid output path (must be KB-relative, no ..): ${output}`);
   }
+  const directoryOutput = /[/\\]$/.test(output.trim());
+  const outputRel = normalizedOutput + (directoryOutput ? "/" : "");
   if (!outputRel.startsWith("sources/")) {
     throw new Error(`Output path must be under sources/: ${outputRel}`);
   }
-  if (!outputRel.endsWith(".md")) {
-    throw new Error(`Output path must end in .md: ${outputRel}`);
+  if (!directoryOutput && !outputRel.endsWith(".md")) {
+    throw new Error(`Output path must end in .md or /: ${outputRel}`);
   }
   const archivePath = resolveWithinKb(kbRoot, archiveRel);
   const outputPath = resolveWithinKb(kbRoot, outputRel);
@@ -80,7 +83,7 @@ export async function inspectExtractArchive(
     throw new Error(`Invalid meta.json: ${archiveRel}`);
   }
   return {
-    kbRoot, archiveRel, outputRel, archivePath, outputPath,
+    kbRoot, archiveRel, outputRel, archivePath,
     kind: hasHtml ? "html" : "pdf", meta,
   };
 }
@@ -162,6 +165,10 @@ export async function writeExtractedSource(
   if (!title) {
     throw new Error("Extraction aborted: body must start with an ATX H1 title (# ...).");
   }
+  const outputRel = archive.outputRel.endsWith("/")
+    ? `${archive.outputRel}${titleFilename(title)}.md`
+    : archive.outputRel;
+  const outputPath = resolve(archive.kbRoot, outputRel);
   const fields = parseSummaryPayload(fieldsText);
   if (!fields) {
     throw new Error("Invalid fields JSON (need non-empty description, author, publication).");
@@ -201,9 +208,41 @@ export async function writeExtractedSource(
     fetched,
     description: fields.description,
   });
-  await mkdir(dirname(archive.outputPath), { recursive: true });
-  await writeFile(archive.outputPath, `${frontmatter}\n${adoption.markdown.trimStart()}`, "utf8");
-  return { output: archive.outputRel, adopted: adoption.adopted, deduplicated: adoption.deduplicated };
+  await mkdir(dirname(outputPath), { recursive: true });
+  const document = `${frontmatter}\n${adoption.markdown.trimStart()}`;
+  const temporaryPath = join(dirname(outputPath), `.glin-extract-${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporaryPath, document, { encoding: "utf8", flag: "wx" });
+    try {
+      // Claim the destination atomically with a complete file, even when archives finish in parallel.
+      await link(temporaryPath, outputPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const { data } = parseFrontmatter(await readFile(outputPath, "utf8"));
+      const existingArchive = typeof data.raw === "string" && normalizeKbRelative(data.raw);
+      if (!existingArchive || resolveWithinKb(archive.kbRoot, existingArchive) !== archive.archivePath) {
+        throw new Error(`Output already exists for a different or unknown archive: ${outputRel}`);
+      }
+      await rename(temporaryPath, outputPath);
+    }
+  } finally {
+    await rm(temporaryPath, { force: true });
+  }
+  return { output: outputRel, adopted: adoption.adopted, deduplicated: adoption.deduplicated };
+}
+
+/** Keep a readable title, within a conservative UTF-8 filename length. */
+function titleFilename(title: string): string {
+  const chars = Array.from(title.replace(/[/\\:*?"<>|\p{Cc}]/gu, "").replace(/\s+/g, " ").trim());
+  while (Buffer.byteLength(chars.join("")) > 200) chars.pop();
+  const name = chars.join("").trim();
+  if (!name || name === "." || name === "..") {
+    throw new Error("Extraction aborted: H1 title has no usable filename characters.");
+  }
+  if (name.startsWith(".") || !isConceptMarkdown(`${name}.md`)) {
+    throw new Error("Extraction aborted: H1 resolves to a reserved or hidden filename; supply an explicit source filename.");
+  }
+  return name;
 }
 
 /** Build source-node YAML frontmatter from deterministic fields + description. */

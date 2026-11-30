@@ -100,6 +100,10 @@ archive: raw/example.com/blog-my-post
 output: sources/example.com/My Post Title.md
 ```
 
+When the title is not known from archive metadata or the user, pass a destination directory instead:
+`output: sources/example.com/` (the trailing slash is required).
+Finish derives a readable filename from the extracted body's H1, so raw input stays out of the main context.
+
 The extractor runs:
 
 ```bash
@@ -121,7 +125,8 @@ glin extract finish .glin/work/<id>
 # → {"output": "sources/example.com/My Post Title.md", "adopted": [...], "deduplicated": [...]}
 ```
 
-and replies to the main agent with one line: `ok sources/example.com/My Post Title.md` or `failed <archive>: <reason>`.
+and replies to the main agent with one line using finish's final output path:
+`ok sources/example.com/My Post Title.md` or `failed <archive>: <reason>`.
 The main agent dispatches several in parallel, then runs `glin index`.
 
 ### Extraction (main agent, Pi)
@@ -184,14 +189,21 @@ Changed:
 New:
 
 - `extract prepare <archive> <output>` — validates both paths (rules from today's extract tool:
-  KB-relative, no `..`, `raw/` and `sources/…​.md`), checks the archive (`meta.json` + `index.html` or `document.pdf`),
+  KB-relative, no `..`, `raw/` and `sources/…​.md` or a directory under `sources/` ending in `/`),
+  checks the archive (`meta.json` + `index.html` or `document.pdf`),
   writes `.glin/work/<id>/job.json` and `input.html` (raw HTML, as today) or `input.txt` (unpdf text),
   and prints the JSON record shown under Usage.
 - `extract finish <workDir>` — reads `job.json`, `body.md`, `fields.json`;
   requires a leading H1 (title source) and a non-empty `description`;
   builds frontmatter from `meta.json` + fields (today's `buildSourceFrontmatter` rules);
   adopts assets and rejects invalid image refs (today's `adoptSourceAssets` / `findInvalidSourceImageRefs`);
-  writes `output`; removes the work dir on success; prints a JSON record.
+  writes `output`; removes the work dir on success; prints a JSON record with the final output path.
+  For a directory output, derive the filename from the H1: strip `/ \\ : * ? " < > |` and control characters,
+  collapse whitespace, trim, cap the basename at 200 UTF-8 bytes without splitting Unicode characters, then add `.md`.
+  Refuse an empty or unusable basename, a hidden name beginning with `.`, or the reserved names `index` and `log`;
+  these require an explicit source filename from the caller.
+  Refuse to overwrite an existing source unless its frontmatter `raw` identifies the same archive;
+  same-archive re-extraction overwrites as before. Exclusive creation prevents parallel title collisions from losing a source.
   On failure: non-zero exit, message on stderr, work dir kept for inspection.
 - `extract run <archive> <output> [--model]` — the Pi driver: `prepare`, then
   `pi --print --no-tools --no-session --no-context-files --no-skills --no-extensions --system-prompt <prompt> --model <m>`
@@ -326,6 +338,11 @@ New:
   Verified for glin-c99.1 with skills 1.9.1: discovers one `glin` skill and copies `scripts/` and `templates/`
   into both `.claude/skills/glin/` and `.agents/skills/glin/`; no layout adjustment needed.
 - Does the Claude Code agent `tools` field accept a pattern restricting `Bash` to the glin script? If not, use plain `Bash`.
+  Verified for glin-c99.4 on 2026-11-30: the [subagent docs](https://code.claude.com/docs/en/sub-agents#restrict-which-tools-a-subagent-can-use)
+  describe tool selection, with command restrictions handled by permissions or hooks.
+  The [tools reference](https://code.claude.com/docs/en/tools-reference#configure-tools-with-permission-rules-and-hooks)
+  lists the fields accepting command patterns; subagent `tools` is not among them.
+  Stamp `Read, Write, Bash`; the wrapper instructs Bash use only for the glin script, without stamping permissions.
 - What is the current cheap Codex model slug? Docs suggested `gpt-6-luna`; confirm before stamping.
 - Bundle size: unpdf pulls in pdf.js. If the bundle is several MB, consider whether that matters for install or KB clones (it is gitignored in KBs).
 - Two copies in one KB (`.claude/skills` and `.agents/skills`) can drift in version; the stale warning covers the KB but not the copies relative to each other.

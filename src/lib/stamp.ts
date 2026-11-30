@@ -46,7 +46,7 @@ export async function initKnowledgeBase(directory?: string): Promise<InitResult>
     stamped.push("index.md");
   }
   await stampSupportFiles(root);
-  stamped.push("CLAUDE.md", ".gitignore");
+  stamped.push("CLAUDE.md", ".gitignore", ".claude/agents/glin-extractor.md");
 
   return { path: root, created, stamped };
 }
@@ -64,21 +64,51 @@ export async function upgradeKnowledgeBase(directory?: string): Promise<UpgradeR
   await writeFile(agentsPath, replaceManagedBlock(existing, managed));
   await stampSupportFiles(root);
 
-  return { path: root, refreshed: ["AGENTS.md (managed block)", "CLAUDE.md", ".gitignore"] };
+  return {
+    path: root,
+    refreshed: ["AGENTS.md (managed block)", "CLAUDE.md", ".gitignore", ".claude/agents/glin-extractor.md"],
+  };
 }
 
 const SKELETON_DIRS = ["raw", "sources", "wiki", "assets"] as const;
 
 async function agentsTemplate(root: string): Promise<string> {
   const template = await readFile(join(SKILL_ROOT, "templates", "agents-md.md"), "utf8");
+  return template.replaceAll("{{GLIN_VERSION}}", pkg.version).replaceAll("{{GLIN_COMMAND}}", () => glinCommand(root));
+}
+
+function glinCommand(root: string): string {
   const script = relative(root, join(SKILL_ROOT, "scripts", "glin.mjs"));
   const quotedScript = /^[a-zA-Z0-9_./-]+$/.test(script) ? script : `'${script.replaceAll("'", "'\\''")}'`;
-  return template.replaceAll("{{GLIN_VERSION}}", pkg.version).replaceAll("{{GLIN_COMMAND}}", `node ${quotedScript}`);
+  return `node ${quotedScript}`;
+}
+
+async function extractorInstructions(root: string): Promise<string> {
+  const wrapper = await readFile(join(SKILL_ROOT, "templates", "extractor.md"), "utf8");
+  const [html, pdf, summary] = await Promise.all(
+    ["extract-html.md", "extract-pdf.md", "summary.md"].map((file) => readFile(join(SKILL_ROOT, "prompts", file), "utf8")),
+  );
+  return wrapper.replaceAll("{{GLIN_COMMAND}}", () => glinCommand(root))
+    .replaceAll("{{EXTRACT_HTML}}", () => html.trimEnd())
+    .replaceAll("{{EXTRACT_PDF}}", () => pdf.trimEnd())
+    .replaceAll("{{SUMMARY}}", () => summary.trimEnd());
 }
 
 async function stampSupportFiles(root: string): Promise<void> {
   await appendMissingLines(join(root, "CLAUDE.md"), ["@AGENTS.md"]);
   await appendMissingLines(join(root, ".gitignore"), [".claude/skills/", ".agents/skills/", ".glin/work/"]);
+  const agentDir = join(root, ".claude", "agents");
+  await mkdir(agentDir, { recursive: true });
+  await writeFile(join(agentDir, "glin-extractor.md"), [
+    "---",
+    "name: glin-extractor",
+    "description: Extract one archived HTML article or PDF faithfully into a glin source node.",
+    "model: haiku",
+    "tools: Read, Write, Bash",
+    "---",
+    "",
+    await extractorInstructions(root),
+  ].join("\n"));
 }
 
 async function appendMissingLines(path: string, lines: string[]): Promise<void> {

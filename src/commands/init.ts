@@ -9,7 +9,8 @@ export function registerInitCommand(program: Command): void {
       `Initialize a new knowledge base at the given directory (default: cwd).
 
 Creates raw/ sources/ wiki/ assets/, index.md, AGENTS.md with a versioned
-glin-managed block, a CLAUDE.md import, and skill/work-directory .gitignore entries.
+glin-managed block, a CLAUDE.md import, .claude/agents/glin-extractor.md (Haiku),
+and skill/work-directory .gitignore entries.
 Existing index.md and human instructions are preserved; no skills or harness settings are installed.
 
 Refuses if AGENTS.md already has a glin block — use glin upgrade to refresh it.

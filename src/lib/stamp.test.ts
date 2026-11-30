@@ -20,12 +20,18 @@ describe("stamping", () => {
   it("guest skeleton", async () => {
     await initKnowledgeBase(root);
     expect((await readdir(root)).sort()).toEqual([
-      ".gitignore", "AGENTS.md", "CLAUDE.md", "assets", "index.md", "raw", "sources", "wiki",
+      ".claude", ".gitignore", "AGENTS.md", "CLAUDE.md", "assets", "index.md", "raw", "sources", "wiki",
     ]);
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     expect(agents).toContain(`<!-- glin-version: ${pkg.version} -->`);
     expect(agents).toContain(`node ${relative(root, join(SKILL_ROOT, "scripts", "glin.mjs"))}`);
     expect(agents).not.toContain("{{GLIN_");
+    const extractor = await readFile(join(root, ".claude", "agents", "glin-extractor.md"), "utf8");
+    expect(extractor).toContain("model: haiku");
+    expect(extractor.match(/^# glin extractor$/gm)).toHaveLength(1);
+    for (const prompt of ["extract-html.md", "extract-pdf.md", "summary.md"]) {
+      expect(extractor).toContain((await readFile(join(SKILL_ROOT, "prompts", prompt), "utf8")).trimEnd());
+    }
     expect(await readFile(join(root, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
     expect(await readFile(join(root, ".gitignore"), "utf8")).toBe(".claude/skills/\n.agents/skills/\n.glin/work/\n");
     await expect(initKnowledgeBase(root)).rejects.toThrow(/glin upgrade/);

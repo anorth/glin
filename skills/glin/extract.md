@@ -7,11 +7,39 @@ HTML archives yield `type: Article`; PDF archives yield `type: Paper`.
 Run commands from the KB root.
 Here, `glin` means `node <skill-dir>/scripts/glin.mjs` as described in [SKILL.md](SKILL.md).
 
-## Prepare
+## Choose the extraction flow
 
 Choose the output path using the article title and the KB's organization conventions.
 Use a title-based filename with minimal punctuation, rather than a URL slug.
-Both paths must be KB-relative, with no `..` segments:
+Use a full output path when the title is known from archive metadata or supplied by the user.
+Otherwise pass the destination directory with a trailing slash, such as `sources/example.com/`.
+Finish derives the filename from the extracted H1 title; do not read raw input in the main context to choose a filename.
+Both paths must be KB-relative, with no `..` segments.
+
+When the harness has native subagents and the named `glin-extractor` is available, use it for each archive.
+In Claude Code, select `glin-extractor` as the subagent type; its definition selects Haiku.
+Send only this two-line task, substituting the actual paths:
+
+```text
+archive: raw/example.com/my-post
+output: sources/example.com/My Post.md
+```
+
+Dispatch up to four distinct archives in parallel, wait for their one-line results, then dispatch the next batch.
+Do not prepare the same archive concurrently.
+Ensure different archives have distinct explicit output filenames before dispatch; directory outputs may be shared.
+Finish refuses collisions with sources belonging to another archive, including when titles resolve to the same filename.
+The extractor handles prepare, all raw reads, body and metadata writing, and finish in its own context.
+Collect `ok <output>` or `failed <archive>: <reason>`; do not read raw input or resulting sources in the main agent.
+Report those lines to the user, including failures, then run `glin index` after all batches finish.
+If an agent definition was just stamped and the harness has not loaded it, restart the harness to enable it.
+
+When the harness has no native subagents or no `glin-extractor` definition, use the inline fallback below.
+Scope is extraction into `sources/`, unless the user also asked for wiki work.
+
+## Inline fallback: prepare
+
+This brings raw input into the main agent's context.
 
 ```sh
 glin extract prepare raw/example.com/my-post "sources/example.com/My Post.md"
@@ -33,11 +61,9 @@ For a PDF, `kind` is `pdf` and `input` ends in `input.txt` (text extracted by un
 A fresh prepare for the same archive resets the job, including any previous body and fields.
 Do not prepare the same archive concurrently.
 
-## Extract inline
+## Inline fallback: extract
 
 The main agent performs this middle step itself.
-This is the permanent fallback when no harness-specific extractor is available;
-it brings the raw input into the main agent's context.
 
 1. Read [prompts/extract-html.md](prompts/extract-html.md) for HTML,
    or [prompts/extract-pdf.md](prompts/extract-pdf.md) for PDF.
@@ -62,7 +88,7 @@ The shared prompts describe a tool-less reply format for compatibility with the 
 In this inline flow, read and write the files using the harness's tools instead of returning their contents in chat.
 Do not use scripts to select main content or generate prose.
 
-## Finish
+## Inline fallback: finish
 
 ```sh
 glin extract finish .glin/work/my-post-<hash>
@@ -70,13 +96,19 @@ glin extract finish .glin/work/my-post-<hash>
 
 Finish reads `job.json`, `body.md`, and `fields.json`, builds frontmatter,
 adopts archive images into `assets/`, validates image references, and writes the source.
+For a directory output, finish names the file from the H1, removing unsafe filename characters,
+collapsing whitespace, and capping the basename at 200 UTF-8 bytes before adding `.md`.
+Hidden filenames and the reserved names `index.md` and `log.md` are refused for directory outputs;
+report the error so the caller can supply an explicit source filename.
 It prints JSON with `output`, `adopted`, and `deduplicated`, then removes the work directory.
 On failure it exits non-zero, explains the error on stderr, and keeps the job for inspection.
 Correct the body or fields and retry finish; do not re-prepare unless starting over.
-Re-extraction overwrites the output by default; do not ask or warn.
+Re-extraction of the same archive overwrites the output by default; do not ask or warn.
+An existing output from a different or unknown archive is refused; report the failure without changing the path.
 Do not hand-edit the resulting source; re-extract to change it.
 
 Report one line per archive: `ok sources/…/Title.md` or `failed raw/…: reason`.
+Use the final `output` path printed by finish when reporting success.
 Do not read back written sources just to verify success.
 Process archives one at a time with this inline flow, then run `glin index`.
 Scope is extraction into `sources/`, unless the user also asked for wiki work.
