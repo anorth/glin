@@ -20,7 +20,7 @@ describe("stamping", () => {
   it("guest skeleton", async () => {
     await initKnowledgeBase(root);
     expect((await readdir(root)).sort()).toEqual([
-      ".claude", ".gitignore", "AGENTS.md", "CLAUDE.md", "assets", "index.md", "raw", "sources", "wiki",
+      ".claude", ".codex", ".gitignore", "AGENTS.md", "CLAUDE.md", "assets", "index.md", "raw", "sources", "wiki",
     ]);
     const agents = await readFile(join(root, "AGENTS.md"), "utf8");
     expect(agents).toContain(`<!-- glin-version: ${pkg.version} -->`);

@@ -18,6 +18,11 @@ Both paths must be KB-relative, with no `..` segments.
 
 When the harness has native subagents and the named `glin-extractor` is available, use it for each archive.
 In Claude Code, select `glin-extractor` as the subagent type; its definition selects Haiku.
+In Codex, call `spawn_agent` with `agent_type: "glin-extractor"` and the two-line task below as `message`.
+After successful spawn calls, wait for those spawned agents to finish; do not wait before dispatching them.
+Its `.codex/agents/glin-extractor.toml` definition selects the cheap `gpt-6-luna` model.
+The agent inherits the parent session's sandbox and approval settings; it needs workspace reads and writes,
+and shell access to the glin script, but no network access.
 Send only this two-line task, substituting the actual paths:
 
 ```text

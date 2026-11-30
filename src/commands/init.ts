@@ -10,6 +10,7 @@ export function registerInitCommand(program: Command): void {
 
 Creates raw/ sources/ wiki/ assets/, index.md, AGENTS.md with a versioned
 glin-managed block, a CLAUDE.md import, .claude/agents/glin-extractor.md (Haiku),
+.codex/agents/glin-extractor.toml (GPT-6 Luna),
 and skill/work-directory .gitignore entries.
 Existing index.md and human instructions are preserved; no skills or harness settings are installed.
 

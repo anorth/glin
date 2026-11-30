@@ -11,7 +11,7 @@ export function registerUpgradeCommand(program: Command): void {
 Regenerates the versioned glin-managed block inside AGENTS.md, preserving all
 human-owned content outside the markers. Adds a CLAUDE.md import and missing
 skill/work-directory .gitignore entries. Regenerates .claude/agents/glin-extractor.md
-(Haiku). Does not touch skills or .pi/.
+(Haiku) and .codex/agents/glin-extractor.toml (GPT-6 Luna). Does not touch skills or .pi/.
 
 Requires AGENTS.md with BEGIN/END GLIN markers. Does not touch index.md or
 skeleton directories.`,

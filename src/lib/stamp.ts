@@ -46,7 +46,7 @@ export async function initKnowledgeBase(directory?: string): Promise<InitResult>
     stamped.push("index.md");
   }
   await stampSupportFiles(root);
-  stamped.push("CLAUDE.md", ".gitignore", ".claude/agents/glin-extractor.md");
+  stamped.push("CLAUDE.md", ".gitignore", ".claude/agents/glin-extractor.md", ".codex/agents/glin-extractor.toml");
 
   return { path: root, created, stamped };
 }
@@ -66,7 +66,10 @@ export async function upgradeKnowledgeBase(directory?: string): Promise<UpgradeR
 
   return {
     path: root,
-    refreshed: ["AGENTS.md (managed block)", "CLAUDE.md", ".gitignore", ".claude/agents/glin-extractor.md"],
+    refreshed: [
+      "AGENTS.md (managed block)", "CLAUDE.md", ".gitignore",
+      ".claude/agents/glin-extractor.md", ".codex/agents/glin-extractor.toml",
+    ],
   };
 }
 
@@ -99,6 +102,7 @@ async function stampSupportFiles(root: string): Promise<void> {
   await appendMissingLines(join(root, ".gitignore"), [".claude/skills/", ".agents/skills/", ".glin/work/"]);
   const agentDir = join(root, ".claude", "agents");
   await mkdir(agentDir, { recursive: true });
+  const instructions = await extractorInstructions(root);
   await writeFile(join(agentDir, "glin-extractor.md"), [
     "---",
     "name: glin-extractor",
@@ -107,7 +111,18 @@ async function stampSupportFiles(root: string): Promise<void> {
     "tools: Read, Write, Bash",
     "---",
     "",
-    await extractorInstructions(root),
+    instructions,
+  ].join("\n"));
+  const codexAgentDir = join(root, ".codex", "agents");
+  await mkdir(codexAgentDir, { recursive: true });
+  // JSON string escapes are valid in TOML basic strings; preserve prompt and shell-path quoting verbatim.
+  await writeFile(join(codexAgentDir, "glin-extractor.toml"), [
+    'name = "glin-extractor"',
+    'description = "Extract one archived HTML article or PDF faithfully into a glin source node."',
+    'model = "gpt-6-luna"',
+    'model_reasoning_effort = "high"',
+    `developer_instructions = ${JSON.stringify(instructions)}`,
+    "",
   ].join("\n"));
 }
 

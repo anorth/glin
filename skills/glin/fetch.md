@@ -2,6 +2,16 @@
 
 If the harness sandbox blocks network access for `glin fetch` or `glin read`,
 allow network access through the harness's approval or network settings before retrying.
+Codex's default `workspace-write` sandbox disables network access for shell commands, including these commands.
+The user can approve a network request when prompted, or enable network access in their Codex configuration:
+
+```toml
+[sandbox_workspace_write]
+network_access = true
+```
+
+For a single CLI session, the user can start `codex -c 'sandbox_workspace_write.network_access=true'`.
+See the [Codex network access documentation](https://learn.chatgpt.com/docs/agent-approvals-security#network-access).
 
 ## Fetching a single article
 

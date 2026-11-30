@@ -343,7 +343,16 @@ New:
   The [tools reference](https://code.claude.com/docs/en/tools-reference#configure-tools-with-permission-rules-and-hooks)
   lists the fields accepting command patterns; subagent `tools` is not among them.
   Stamp `Read, Write, Bash`; the wrapper instructs Bash use only for the glin script, without stamping permissions.
-- What is the current cheap Codex model slug? Docs suggested `gpt-6-luna`; confirm before stamping.
+- Codex model and agent format verified for glin-c99.5 on 2026-11-30:
+  the [model catalog](https://learn.chatgpt.com/docs/models) identifies `gpt-6-luna` for efficient extraction work,
+  and the [custom-agent docs](https://learn.chatgpt.com/docs/agent-configuration/subagents#custom-agents)
+  confirm standalone `.codex/agents/*.toml` files with `name`, `description`, `model`, and `developer_instructions`.
+  Agents inherit parent permissions; their files cannot override sandbox or approval settings.
+  Stamp `model_reasoning_effort = "high"` as recommended for Luna by the subagent docs
+  (supervisor approved during review), so an unsupported parent effort such as `ultra` is not inherited.
+  The [network documentation](https://learn.chatgpt.com/docs/agent-approvals-security#network-access)
+  confirms network is off by default in `workspace-write`; users can approve requests or set
+  `[sandbox_workspace_write] network_access = true` in their own configuration.
 - Bundle size: unpdf pulls in pdf.js. If the bundle is several MB, consider whether that matters for install or KB clones (it is gitignored in KBs).
 - Two copies in one KB (`.claude/skills` and `.agents/skills`) can drift in version; the stale warning covers the KB but not the copies relative to each other.
 

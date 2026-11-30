@@ -70881,7 +70881,7 @@ async function initKnowledgeBase(directory) {
     stamped.push("index.md");
   }
   await stampSupportFiles(root2);
-  stamped.push("CLAUDE.md", ".gitignore", ".claude/agents/glin-extractor.md");
+  stamped.push("CLAUDE.md", ".gitignore", ".claude/agents/glin-extractor.md", ".codex/agents/glin-extractor.toml");
   return { path: root2, created, stamped };
 }
 async function upgradeKnowledgeBase(directory) {
@@ -70896,7 +70896,13 @@ async function upgradeKnowledgeBase(directory) {
   await stampSupportFiles(root2);
   return {
     path: root2,
-    refreshed: ["AGENTS.md (managed block)", "CLAUDE.md", ".gitignore", ".claude/agents/glin-extractor.md"]
+    refreshed: [
+      "AGENTS.md (managed block)",
+      "CLAUDE.md",
+      ".gitignore",
+      ".claude/agents/glin-extractor.md",
+      ".codex/agents/glin-extractor.toml"
+    ]
   };
 }
 var SKELETON_DIRS = ["raw", "sources", "wiki", "assets"];
@@ -70921,6 +70927,7 @@ async function stampSupportFiles(root2) {
   await appendMissingLines(join9(root2, ".gitignore"), [".claude/skills/", ".agents/skills/", ".glin/work/"]);
   const agentDir = join9(root2, ".claude", "agents");
   await mkdir4(agentDir, { recursive: true });
+  const instructions = await extractorInstructions(root2);
   await writeFile4(join9(agentDir, "glin-extractor.md"), [
     "---",
     "name: glin-extractor",
@@ -70929,7 +70936,17 @@ async function stampSupportFiles(root2) {
     "tools: Read, Write, Bash",
     "---",
     "",
-    await extractorInstructions(root2)
+    instructions
+  ].join("\n"));
+  const codexAgentDir = join9(root2, ".codex", "agents");
+  await mkdir4(codexAgentDir, { recursive: true });
+  await writeFile4(join9(codexAgentDir, "glin-extractor.toml"), [
+    'name = "glin-extractor"',
+    'description = "Extract one archived HTML article or PDF faithfully into a glin source node."',
+    'model = "gpt-6-luna"',
+    'model_reasoning_effort = "high"',
+    `developer_instructions = ${JSON.stringify(instructions)}`,
+    ""
   ].join("\n"));
 }
 async function appendMissingLines(path2, lines) {
@@ -70967,6 +70984,7 @@ function registerInitCommand(program3) {
 
 Creates raw/ sources/ wiki/ assets/, index.md, AGENTS.md with a versioned
 glin-managed block, a CLAUDE.md import, .claude/agents/glin-extractor.md (Haiku),
+.codex/agents/glin-extractor.toml (GPT-6 Luna),
 and skill/work-directory .gitignore entries.
 Existing index.md and human instructions are preserved; no skills or harness settings are installed.
 
@@ -71665,7 +71683,7 @@ function registerUpgradeCommand(program3) {
 Regenerates the versioned glin-managed block inside AGENTS.md, preserving all
 human-owned content outside the markers. Adds a CLAUDE.md import and missing
 skill/work-directory .gitignore entries. Regenerates .claude/agents/glin-extractor.md
-(Haiku). Does not touch skills or .pi/.
+(Haiku) and .codex/agents/glin-extractor.toml (GPT-6 Luna). Does not touch skills or .pi/.
 
 Requires AGENTS.md with BEGIN/END GLIN markers. Does not touch index.md or
 skeleton directories.`
