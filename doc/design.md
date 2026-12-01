@@ -120,8 +120,7 @@ A knowledge base is structured as follows:
   index.md       top-level navigation index
 ```
 
-Plus harness files stamped by `glin init` (extractor agent definitions, committed)
-and the installed skill (gitignored); see §5.
+Plus the installed skill (gitignored); see §5.
 
 This skeleton is invariant; the tools assume it. `sources/` mirrors the shape of
 the material — a publication gets a directory with its posts beneath it; an
@@ -322,14 +321,16 @@ Claude Code and Codex are first-class; Pi is best-effort.
 - **Extraction is a two-command protocol around a cheap extractor.**
   `glin extract prepare` stages the input; something cheap writes the body and fields;
   `glin extract finish` does everything mechanical.
-  The "something cheap" is the harness's native subagent (Claude Code, Codex),
-  or a tool-less `pi --print` driven by `glin extract run` under Pi.
-  Each harness path is coupled only to that harness's own surface.
+  The "something cheap" is the harness's general-purpose subagent following the static `extractor.md`,
+  or a headless harness command driven by `glin extract run --cli`.
+  Model choice belongs to the calling agent: use the KB's human-owned `AGENTS.md` preference,
+  otherwise an obvious cheap fast model at the lowest supported effort; ask if none is obvious
+  and suggest recording the choice there. No model is hard-coded by glin.
   This keeps four properties: raw input stays out of the main agent's context;
   post-processing is deterministic code; the extractor is faithful and doesn't wander; it runs on a cheap model.
 - **The KB, not the skill install, carries the conventions.**
-  `glin init` stamps the `AGENTS.md` managed block, a `CLAUDE.md` import,
-  and per-harness extractor agent definitions, all committed in the KB.
+  `glin init` stamps the `AGENTS.md` managed block and a `CLAUDE.md` import, committed in the KB.
+  Extractor instructions ship in the skill; no per-harness agent definitions are stamped.
   The installed skill directories are gitignored; `skills-lock.json` is committed.
   There is no system-prompt override.
 - **Staleness is detected mechanically, and `upgrade` fixes it in one step.**
@@ -378,8 +379,8 @@ Tool-owned content has two forms:
 The human-owned part of `AGENTS.md` is a thin layer: topic, purpose and scope,
 the emergent organization of that KB's `wiki/`, per-KB frontmatter extensions, key sources, and working notes.
 
-The operative test is **ownership: who may overwrite what.** `glin upgrade` refreshes the managed block,
-the extractor definitions and the installed skill, and never touches human-owned content.
+The operative test is **ownership: who may overwrite what.** `glin upgrade` refreshes the managed block
+and the installed skill, and never touches human-owned content.
 
 ### 5.5 Commands
 
@@ -392,12 +393,12 @@ the extractor definitions and the installed skill, and never touches human-owned
   It is safe to rerun after partial failure or on a complete KB:
   it refreshes a valid managed block in place and fills in missing files and skeleton directories.
   Malformed glin blocks still fail.
-  Harness extractor definitions are written first, before any other setup files or skeleton directories.
+  Stamped files use a same-directory temporary file plus rename, so a failed write leaves the original intact.
   A stamping failure names the failed path and error, lists paths already created or changed
   (or says nothing changed), and tells the caller to fix access and rerun `glin init`.
 - **`upgrade`** first updates the installed skill through `npx skills`.
   If the bundle changed, it re-runs the new bundle so stamping uses the new templates.
-  Then it restamps the extractor definitions first, followed by the managed block and support files.
+  Then it refreshes the managed block and support files atomically.
   Stamping failures report the failed path, error, and paths already changed, as init does;
   recovery is to fix access and rerun `glin upgrade`.
   If the skill can't be updated (no `npx`, offline, not installed with `npx skills`), it warns and still restamps.
@@ -415,9 +416,15 @@ the extractor definitions and the installed skill, and never touches human-owned
     Same-archive re-extraction overwrites.
     New files are created exclusively, so parallel extractions with the same title can't lose a source.
   - On failure, the work directory is kept for inspection.
-- **`extract run <archive> <output> [--model]`** is the Pi driver.
-  It runs prepare, two tool-less `pi --print` calls (body, then fields), and finish.
-  It fails straight after the body call when the reply has no H1.
+- **`extract run <archive> <output> [--cli '<command>'] [--model provider/id]`** is the harness CLI driver.
+  It runs prepare, two harness calls (body, then fields), and finish.
+  Custom commands run via the shell from the KB root and receive the system prompt, a blank line,
+  then the existing framing/cues and input on stdin; only the reply belongs on stdout.
+  `--cli` carries its own model; combining it with `--model` is an error.
+  Without `--cli`, it runs tool-less `pi --print` with `--no-session`, `--no-context-files`,
+  `--no-skills`, `--no-extensions`, `--system-prompt`, and an empty `--append-system-prompt`.
+  `--model` is passed only when supplied; otherwise Pi uses its own default.
+  It fails straight after the body call when the reply has no H1, keeping the work directory on failure.
 
 **Output convention.** If a command's product is a **document**, print it raw to stdout (`read`);
 if its product is a **record of an action**, print JSON to stdout (`fetch`, `extract`).
@@ -431,12 +438,15 @@ JSON field names are camelCase, including `raw/**/meta.json`. YAML frontmatter i
 - **Setup.** The human runs `git init` and `npx skills add <owner>/glin` in a new directory,
   opens Claude Code or Codex there, and asks for a glin KB. The agent runs `glin init`.
 - **Everyday use.** The agent invokes glin as `node .agents/skills/glin/scripts/glin.mjs <cmd>`;
-  the managed block and the extractor definitions name that fixed KB-relative path.
-- **Extraction in Claude Code and Codex.** The main agent dispatches the `glin-extractor` subagent per archive
-  with a two-line task (archive, output), several in parallel, and gets back one line each.
-- **Extraction in Pi.** When `PI_CODING_AGENT` is set, the agent runs `glin extract run` per archive instead.
-- **Fallback.** In a harness with neither, the main agent does the middle step itself,
-  giving up "raw input stays out of the main context".
+  the managed block and static extractor instructions name that fixed KB-relative path.
+- **Extraction through subagents.** The main agent dispatches the harness's general-purpose subagent per archive,
+  choosing a cheap model and the lowest supported effort, with a short "Follow .agents/skills/glin/extractor.md"
+  message naming archive and output. Several run in parallel and return one line each.
+- **Extraction through a CLI.** A harness without subagents uses `glin extract run --cli '<headless command>'`.
+  There is no inline extraction fallback: raw input stays out of the main context.
+- **Pi.** `SKILL.md` routes to `pi.md` when `PI_CODING_AGENT` is set.
+  Pi has no native subagents, so it uses the CLI path; Pi is `extract run`'s default command.
+  `pi.md` owns detection, cheap-model selection and missing-key/unknown-model recovery.
 
 The end-to-end loop, mostly agent-driven:
 
@@ -451,9 +461,10 @@ The end-to-end loop, mostly agent-driven:
 
 ### 5.7 Coupling
 
-- glin imports nothing from Pi. The coupling is the `pi` CLI flags used by `extract run`.
-- Claude Code: the agent-definition format (`.claude/agents/*.md`), the `haiku` alias, `CLAUDE.md` import syntax.
-- Codex: the agent TOML format (`.codex/agents/*.toml`), a model slug, `spawn_agent` dispatch.
+- glin imports nothing from a harness. The optional default driver is coupled to `pi` CLI flags.
+- Claude Code: general-purpose subagent dispatch with a per-call model, and `CLAUDE.md` import syntax.
+- Codex: `spawn_agent` dispatch with model and reasoning-effort overrides.
+- Custom CLI commands: shell syntax, stdin prompt input and plain reply stdout; flags and model choice belong to the caller.
 - `npx skills`: install layout and its `add` / `update` behaviour.
 - Within the repo, commands are thin wrappers over `src/lib`, and `src/lib` does not depend on `src/commands`.
 
@@ -467,15 +478,17 @@ The end-to-end loop, mostly agent-driven:
   Only the version string from `package.json` is inlined; bundled libraries are devDependencies.
 - **Templates and prompts are read from the skill directory at runtime**, not inlined,
   so the stamped content is whatever the installed skill holds.
-- **The stamp hash covers the rendered managed block and both extractor definitions.**
+- **The stamp hash covers only the rendered managed block.**
   It contains nothing KB-specific, so two KBs stamped by the same glin match.
   The check runs once per command, from a hook in `cli.ts` that skips `init` and `upgrade`.
-- **Extractor definitions are generated from one source.**
-  A harness-neutral protocol wrapper plus the shared prompts,
-  with a per-harness sentence for file tools (Claude keeps "Bash only for the glin script").
-  The Codex TOML uses a multi-line string so it diffs line by line.
+- **Static extractor instructions ship with the skill.**
+  `extractor.md` has no substitutions: it runs prepare, reads all staged input (chunked reads allowed),
+  writes body and fields using the referenced prompts, runs finish, and returns one line.
+  It uses dedicated file read/write tools when available, otherwise shell file I/O with chunked reads as needed.
+  Shell use is limited to glin and file I/O; scripts must not select content or generate prose.
+  This fallback is needed for harnesses such as Codex that expose file reads through the shell.
 - **The prompts are content rules only.**
-  Each consumer (`extract run`, the extractor wrapper, the inline flow) supplies its own I/O framing,
+  Each consumer (`extract run`, the extractor instructions) supplies its own I/O framing,
   so the rules have one source and the framing can't contradict them.
 
 ### 5.9 What glin deliberately does not do
@@ -500,10 +513,11 @@ The end-to-end loop, mostly agent-driven:
 - Very large raw pages may be read in chunks and truncated until extraction input is reduced,
   and nothing mechanical checks faithfulness yet.
 - A committed build artifact, in exchange for `npx skills add` working straight from git.
-- The extractor model for Claude Code and Codex is fixed in stamped files that `upgrade` overwrites,
-  rather than introducing configuration.
-- Three driver surfaces (Claude agent format, Codex agent format, `pi` CLI flags),
-  each small and fairly stable, in exchange for extracting through whichever harness is in use.
+- The agent chooses the extraction model per dispatch or CLI command, with a human-owned KB preference
+  rather than a new config file; ambiguous choices require asking the user.
+- Two execution paths (general-purpose subagents and headless CLI stdin/stdout),
+  in exchange for extracting through whichever harness is in use.
+  The caller owns CLI flags and keeping stdout clean.
 - A skill copy per KB, in exchange for no collisions with the user's global skills.
 - The extractor has unrestricted shell access while it reads untrusted web content.
   Revisit alongside harness permission settings.
@@ -515,9 +529,10 @@ The end-to-end loop, mostly agent-driven:
 - **Host: a glin binary embedding Pi via its SDK.** Version control, one install, in-process batch extraction
   with zero main-context cost, exact prompt control.
   Rejected because it makes glin an agent product to maintain, and forces users off the harness and subscription they already use.
-- **All extraction through each harness's headless CLI** (`claude -p`, `codex exec`, `pi --print`).
-  Tool-less everywhere and no main-context cost, but couples glin to three CLIs' flags and auth,
-  and nested `codex exec` inside Codex's sandbox is unverified. Kept as future work for batch use.
+- **All extraction through each harness's headless CLI.**
+  A custom `--cli` now supports this as an escape hatch without teaching glin each harness's flags.
+  General-purpose subagents remain preferred when offered: they use the harness's existing subscription and tools.
+  Automatic harness detection and batch scheduling remain deferred.
 - **MCP server.** Typed tools in every harness, and MCP sampling would solve the LLM call,
   but neither Claude Code nor Codex supports sampling, and a long-lived server replaces a CLI that already works.
 - **Several skills** (fetch, extract, discover). Sharper triggering, but each needs the script
@@ -536,18 +551,13 @@ These are facts about outside tools, checked on the dates given. Recheck them wh
   creates one real directory at `.agents/skills/glin` and a symlink at `.claude/skills/glin`.
   `npx skills update glin -p -y` doesn't prompt, but skips skills installed from a local path,
   so `upgrade` reinstalls those with `npx skills add`.
-- **Claude Code (2026-11-30).** A subagent's `tools` field selects tools but can't restrict Bash commands;
-  that needs permissions or hooks.
-  [Subagent docs](https://code.claude.com/docs/en/sub-agents#restrict-which-tools-a-subagent-can-use),
-  [tools reference](https://code.claude.com/docs/en/tools-reference#configure-tools-with-permission-rules-and-hooks).
+- **Claude Code (2026-12-01).** The built-in general-purpose subagent is available for extraction;
+  the Agent tool's per-call `model` accepts a model alias.
+  [Subagent model selection](https://code.claude.com/docs/en/sub-agents#choose-a-model).
   Claude Code reads `AGENTS.md` only when no `CLAUDE.md` exists, hence the stamped `CLAUDE.md` import.
-- **Codex (2026-11-30).** Custom agents are `.codex/agents/*.toml` with `name`, `description`, `model`
-  and `developer_instructions`.
-  They inherit the parent's sandbox and approval settings, and its reasoning effort unless `model_reasoning_effort` is set,
-  so the extractor pins an effort (Luna doesn't support `ultra`).
-  [Custom agents](https://learn.chatgpt.com/docs/agent-configuration/subagents#custom-agents),
-  [models](https://learn.chatgpt.com/docs/models).
-  Project agents may only be offered in a trusted project.
+- **Codex (2026-12-01).** `spawn_agent` accepts explicit `model` and `reasoning_effort` overrides;
+  explicit spawn values override the configured subagent defaults.
+  [Subagent model selection](https://learn.chatgpt.com/docs/agent-configuration/subagents#global-settings).
   Network is off by default in `workspace-write`, which affects `fetch` and `read`
   ([network access](https://learn.chatgpt.com/docs/agent-approvals-security#network-access)).
 - **Pi (1.7.0, 2026-12-01).** `PI_CODING_AGENT=true` is set for child processes.
@@ -563,7 +573,7 @@ These are facts about outside tools, checked on the dates given. Recheck them wh
 - Reduce HTML noise in extraction input (reduced HTML, not markdown), so large pages fit harness read limits.
 - A mechanical faithfulness check in `extract finish`, e.g. output n-gram overlap with the input.
 - Pipeline state: which archives are pending or failed.
-- Batch drivers: `extract run` for `claude -p` and `codex exec`, plus `--pending -j N`.
+- Batch scheduling and automatic harness CLI selection, plus `--pending -j N`.
 - Documented harness permission settings for unattended runs, and with them a narrower extractor shell.
 - Choosing the source `type` beyond `Article`/`Paper`.
 

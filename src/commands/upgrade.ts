@@ -16,8 +16,7 @@ export function registerUpgradeCommand(program: Command): void {
 Updates the installed glin skill, then regenerates the versioned glin-managed
 block inside AGENTS.md, preserving human-owned content outside the markers.
 Adds a CLAUDE.md import and missing skill/work-directory .gitignore entries.
-Regenerates .claude/agents/glin-extractor.md (Haiku) and
-.codex/agents/glin-extractor.toml (GPT-6 Luna). Does not touch .pi/.
+Writes stamped files atomically. Does not touch .pi/.
 
 Runs \`npx skills update glin -p -y\`, or \`npx skills add\` when the lock
 says the install is local. If the installed bundle changes, upgrade re-runs

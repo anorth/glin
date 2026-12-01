@@ -69476,21 +69476,13 @@ var GLIN_VERSION = "0.1.0";
 // src/lib/stamp-render.ts
 var INSTALLED_GLIN_SCRIPT = ".agents/skills/glin/scripts/glin.mjs";
 var GLIN_COMMAND = `node ${INSTALLED_GLIN_SCRIPT}`;
-var EXTRACTOR_NAME = "glin-extractor";
-var EXTRACTOR_DESCRIPTION = "Extract one archived HTML article or PDF faithfully into a glin source node.";
-var CLAUDE_FILE_TOOLS = "Use the Read and Write tools for files. Use Bash only to invoke the glin script.";
-var CODEX_FILE_TOOLS = "Read files with chunked shell reads. Write them with apply_patch, or with the shell when apply_patch cannot express the write.";
 var STAMP_PLACEHOLDER = "stamp";
 function renderStamp() {
   const agentsTemplate = readFileSync(join6(SKILL_ROOT, "templates", "agents-md.md"), "utf8");
-  const claudeBody = extractorBody(CLAUDE_FILE_TOOLS);
-  const codexBody = extractorBody(CODEX_FILE_TOOLS);
-  const claudeAgent = claudeAgentFile(claudeBody);
-  const codexAgent = codexAgentFile(codexBody);
   const hashedBlock = managedBlock(fillAgents(agentsTemplate, STAMP_PLACEHOLDER));
-  const hash = createHash2("sha256").update(hashedBlock).update("\0").update(claudeAgent).update("\0").update(codexAgent).digest("hex").slice(0, 12);
+  const hash = createHash2("sha256").update(hashedBlock).digest("hex").slice(0, 12);
   const agentsFile = fillAgents(agentsTemplate, hash);
-  return { agentsFile, block: managedBlock(agentsFile), claudeAgent, codexAgent, hash };
+  return { agentsFile, block: managedBlock(agentsFile), hash };
 }
 function fillAgents(template, stamp) {
   return template.replaceAll("{{GLIN_VERSION}}", GLIN_VERSION).replaceAll("{{GLIN_STAMP}}", stamp).replaceAll("{{GLIN_COMMAND}}", () => GLIN_COMMAND);
@@ -69499,48 +69491,6 @@ function managedBlock(text5) {
   const found = findManagedBlock(text5);
   if (!found.ok) throw new Error("agents-md.md template has a malformed glin block");
   return found.block;
-}
-function extractorBody(fileTools) {
-  const wrapper = readFileSync(join6(SKILL_ROOT, "templates", "extractor.md"), "utf8");
-  const html2 = readFileSync(join6(SKILL_ROOT, "prompts", "extract-html.md"), "utf8").trimEnd();
-  const pdf = readFileSync(join6(SKILL_ROOT, "prompts", "extract-pdf.md"), "utf8").trimEnd();
-  const summary = readFileSync(join6(SKILL_ROOT, "prompts", "summary.md"), "utf8").trimEnd();
-  return wrapper.replaceAll("{{GLIN_COMMAND}}", () => GLIN_COMMAND).replaceAll("{{EXTRACT_HTML}}", () => html2).replaceAll("{{EXTRACT_PDF}}", () => pdf).replaceAll("{{SUMMARY}}", () => summary).replaceAll("{{FILE_TOOLS}}", () => fileTools);
-}
-function claudeAgentFile(body) {
-  return [
-    "---",
-    `name: ${EXTRACTOR_NAME}`,
-    `description: ${EXTRACTOR_DESCRIPTION}`,
-    "model: haiku",
-    "tools: Read, Write, Bash",
-    "---",
-    "",
-    body
-  ].join("\n");
-}
-function codexAgentFile(body) {
-  return [
-    `name = ${JSON.stringify(EXTRACTOR_NAME)}`,
-    `description = ${JSON.stringify(EXTRACTOR_DESCRIPTION)}`,
-    'model = "gpt-6-luna"',
-    'model_reasoning_effort = "high"',
-    `developer_instructions = ${tomlMultilineBasic(body)}`,
-    ""
-  ].join("\n");
-}
-function tomlMultilineBasic(value) {
-  let escaped = "";
-  for (const char of value.replaceAll("\\", "\\\\")) {
-    const code3 = char.codePointAt(0) ?? 0;
-    if (code3 <= 8 || code3 >= 11 && code3 <= 31 || code3 === 127) {
-      escaped += `\\u${code3.toString(16).padStart(4, "0")}`;
-    } else {
-      escaped += char;
-    }
-  }
-  return `"""
-${escaped.replaceAll('"""', '""\\"')}"""`;
 }
 function runningScriptWarning(root2) {
   const expected = join6(root2, INSTALLED_GLIN_SCRIPT);
@@ -69718,7 +69668,6 @@ async function extractPdfText(body) {
 }
 
 // src/lib/extract.ts
-var DEFAULT_EXTRACT_MODEL = "openai/gpt-5.6-luna";
 async function inspectExtractArchive(kbRoot, archive, output) {
   const archiveRel = normalizeKbRelative(archive);
   if (!archiveRel) {
@@ -69837,7 +69786,12 @@ async function finishExtract(options) {
   return result;
 }
 async function runExtract(options) {
-  const model = options.model?.trim() || DEFAULT_EXTRACT_MODEL;
+  if (options.cli !== void 0 && options.model !== void 0) {
+    throw new Error("--model applies only to the default Pi command; --cli carries its own model.");
+  }
+  if (options.cli !== void 0 && !options.cli.trim()) throw new Error("--cli must not be empty.");
+  const model = options.model?.trim();
+  const command = options.cli === void 0 ? "pi" : "CLI";
   const kbRoot = requireBaseDir(options.baseDir);
   const prepared = await prepareExtract({ archive: options.archive, output: options.output, baseDir: kbRoot });
   try {
@@ -69847,8 +69801,9 @@ async function runExtract(options) {
       join8(SKILL_ROOT, "prompts", isPdf ? "extract-pdf.md" : "extract-html.md"),
       "utf8"
     );
-    const body = (await piPrint({
+    const body = (await harnessPrint({
       model,
+      cli: options.cli,
       cwd: kbRoot,
       systemPrompt: extractPrompt,
       stdin: [
@@ -69861,16 +69816,17 @@ async function runExtract(options) {
       ].join("\n")
     })).trim();
     if (!body) {
-      throw new Error("pi returned an empty extraction.");
+      throw new Error(`${command} returned an empty extraction.`);
     }
     if (!leadingH1Title(body)) {
       const preview = body.length > 200 ? `${body.slice(0, 200)}\u2026` : body;
-      throw new Error(`pi extraction has no leading H1. Model reply: ${preview}`);
+      throw new Error(`${command} extraction has no leading H1. Model reply: ${preview}`);
     }
     await writeFile2(join8(kbRoot, prepared.body), body);
     const summaryPrompt = await readFile3(join8(SKILL_ROOT, "prompts", "summary.md"), "utf8");
-    const fields = await piPrint({
+    const fields = await harnessPrint({
       model,
+      cli: options.cli,
       cwd: kbRoot,
       systemPrompt: summaryPrompt,
       stdin: [
@@ -69881,7 +69837,7 @@ async function runExtract(options) {
       ].join("\n")
     });
     if (!fields.trim()) {
-      throw new Error("pi returned an empty summary.");
+      throw new Error(`${command} returned an empty summary.`);
     }
     await writeFile2(join8(kbRoot, prepared.fields), fields);
     return await finishExtract({ workDir: prepared.workDir, baseDir: kbRoot });
@@ -69895,9 +69851,10 @@ function stripAnsi(text5) {
   const esc = String.fromCharCode(27);
   return text5.replace(new RegExp(`${esc}\\[[0-?]*[ -/]*[@-~]`, "g"), "");
 }
-function piPrint(options) {
+function harnessPrint(options) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn("pi", [
+    const command = options.cli === void 0 ? "pi" : "CLI";
+    const args = [
       "--print",
       "--no-tools",
       "--no-session",
@@ -69908,10 +69865,10 @@ function piPrint(options) {
       options.systemPrompt,
       // An empty value skips ~/.pi and project APPEND_SYSTEM.md. Omitting the flag makes Pi load them.
       "--append-system-prompt",
-      "",
-      "--model",
-      options.model
-    ], { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] });
+      ""
+    ];
+    if (options.model) args.push("--model", options.model);
+    const child = options.cli === void 0 ? spawn("pi", args, { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] }) : spawn(options.cli, { shell: true, cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] });
     const stdout = [];
     const stderr = [];
     let settled = false;
@@ -69924,7 +69881,7 @@ function piPrint(options) {
     child.stderr.on("data", (chunk) => stderr.push(chunk));
     child.on("error", (error) => {
       const missing = error.code === "ENOENT";
-      fail(new Error(missing ? "pi is not installed or not on PATH." : `pi failed to start: ${error.message}`));
+      fail(new Error(missing ? `${command} is not installed or not on PATH.` : `${command} failed to start: ${error.message}`));
     });
     child.on("close", (code3, signal) => {
       if (settled) return;
@@ -69935,12 +69892,14 @@ function piPrint(options) {
       }
       const text5 = stripAnsi(Buffer.concat(stderr).toString("utf8")).trim();
       const detail = text5.length > 500 ? `${text5.slice(0, 500)}\u2026` : text5;
-      const status = signal ? `pi killed by ${signal}` : `pi exited ${code3}`;
+      const status = signal ? `${command} killed by ${signal}` : `${command} exited ${code3}`;
       reject(new Error(detail ? `${status}: ${detail}` : `${status}.`));
     });
     child.stdin.on("error", () => {
     });
-    child.stdin.end(options.stdin);
+    child.stdin.end(options.cli === void 0 ? options.stdin : `${options.systemPrompt.trimEnd()}
+
+${options.stdin}`);
   });
 }
 async function writeExtractedSource(archive, body, fieldsText) {
@@ -70226,10 +70185,10 @@ function registerExtractCommand(program3) {
       process.exitCode = 1;
     }
   });
-  extract.command("run").summary("Prepare, extract with pi, and finish one archive").description(`Run prepare, two tool-less pi --print calls (body, then fields), and finish. Output must end in .md, or / to reuse a source whose raw names this archive, else derive a filename from the extracted H1 title. Prints finish's JSON {output, adopted, deduplicated}. Default model: ${DEFAULT_EXTRACT_MODEL}.`).argument("<archive>", "KB-relative archive directory under raw/").argument("<output>", "KB-relative source path ending in .md, or directory under sources/ ending in /").option("--model <provider/id>", "Model as provider/id").action(async (archive, output, options, command) => {
+  extract.command("run").summary("Prepare, extract through a harness CLI, and finish one archive").description("Run prepare, two harness calls (body, then fields), and finish. --cli runs a shell command from the KB root; each call receives the system prompt, a blank line, then framing/cues and input on stdin, and must return only the body or fields JSON on stdout. The command carries its own model. Without --cli, runs tool-less pi --print; --model is optional and otherwise Pi uses its own default. Output must end in .md, or / to derive a filename from the H1 or reuse a source for this archive. Prints finish's JSON {output, adopted, deduplicated}. Failed jobs remain in .glin/work/.").argument("<archive>", "KB-relative archive directory under raw/").argument("<output>", "KB-relative source path ending in .md, or directory under sources/ ending in /").option("--cli <command>", "Headless harness shell command (carries its own model)").option("--model <provider/id>", "Model for the default Pi command only; cannot combine with --cli").action(async (archive, output, options, command) => {
     try {
       const { baseDir } = command.optsWithGlobals();
-      console.log(JSON.stringify(await runExtract({ archive, output, model: options.model, baseDir })));
+      console.log(JSON.stringify(await runExtract({ archive, output, model: options.model, cli: options.cli, baseDir })));
     } catch (error) {
       console.error(`glin extract run: ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = 1;
@@ -71112,8 +71071,9 @@ stylesStripped, and archivePath.`
 }
 
 // src/lib/stamp.ts
+import { randomUUID } from "node:crypto";
 import { existsSync as existsSync8, readFileSync as readFileSync3, realpathSync as realpathSync2 } from "node:fs";
-import { mkdir as mkdir4, open, readFile as readFile4 } from "node:fs/promises";
+import { mkdir as mkdir4, open, readFile as readFile4, rename as rename2, rm as rm3, stat } from "node:fs/promises";
 import { dirname as dirname3, join as join10, relative as relative3 } from "node:path";
 var SKELETON_DIRS = ["raw", "sources", "wiki", "assets"];
 var GITIGNORE_ENTRIES = [".claude/skills/", ".agents/skills/", ".glin/work/"];
@@ -71146,10 +71106,10 @@ async function upgradeKnowledgeBase(directory) {
   const root2 = requireUpgradeable(directory);
   const agentsPath = join10(root2, "AGENTS.md");
   const existing = await readFile4(agentsPath, "utf8");
-  const refreshed = await stampKnowledgeBase(root2, existing, "upgrade");
+  const changed = await stampKnowledgeBase(root2, existing, "upgrade");
   return {
     path: root2,
-    refreshed: refreshed.map((path2) => path2 === "AGENTS.md" ? "AGENTS.md (managed block)" : path2)
+    refreshed: changed.map((path2) => path2 === "AGENTS.md" ? "AGENTS.md (managed block)" : path2)
   };
 }
 async function stampKnowledgeBase(root2, existing, command) {
@@ -71173,12 +71133,21 @@ async function stampKnowledgeBase(root2, existing, command) {
     if (previous3 === content3) return;
     await ensureDirectory(dirname3(path2));
     pendingPath = path2;
-    const file = await open(path2, "w");
-    changed.push(relative3(root2, path2));
+    const destination = previous3 === void 0 ? path2 : realpathSync2(path2);
+    const mode = previous3 === void 0 ? void 0 : (await stat(destination)).mode;
+    const temporary = join10(dirname3(destination), `.glin-${randomUUID()}.tmp`);
     try {
-      await file.writeFile(content3);
+      const file = await open(temporary, "wx", mode);
+      try {
+        await file.writeFile(content3);
+        if (mode !== void 0) await file.chmod(mode);
+      } finally {
+        await file.close();
+      }
+      await rename2(temporary, destination);
+      changed.push(relative3(root2, path2));
     } finally {
-      await file.close();
+      await rm3(temporary, { force: true });
     }
   }
   async function appendMissingLines(path2, lines, key = (line) => line.trimEnd()) {
@@ -71190,8 +71159,6 @@ async function stampKnowledgeBase(root2, existing, command) {
     await writeIfChanged(path2, previous3 + (previous3 && !previous3.endsWith("\n") ? "\n" : "") + missing.join("\n") + "\n");
   }
   try {
-    await writeIfChanged(join10(root2, ".claude", "agents", "glin-extractor.md"), rendered.claudeAgent);
-    await writeIfChanged(join10(root2, ".codex", "agents", "glin-extractor.toml"), rendered.codexAgent);
     await writeIfChanged(join10(root2, "AGENTS.md"), agents);
     const claudePath = join10(root2, "CLAUDE.md");
     if (!sameFile(claudePath, join10(root2, "AGENTS.md"))) {
@@ -71207,8 +71174,7 @@ async function stampKnowledgeBase(root2, existing, command) {
     }
     return changed;
   } catch (error) {
-    const failure = error;
-    const path2 = failure.path ?? pendingPath;
+    const path2 = pendingPath;
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
       `Failed to stamp ${path2}: ${message}
@@ -71239,14 +71205,12 @@ function registerInitCommand(program3) {
     `Initialize or complete a knowledge base at the given directory (default: cwd).
 
 Creates raw/ sources/ wiki/ assets/, index.md, AGENTS.md with a versioned
-glin-managed block, a CLAUDE.md import, .claude/agents/glin-extractor.md (Haiku),
-.codex/agents/glin-extractor.toml (GPT-6 Luna),
-and skill/work-directory .gitignore entries.
+glin-managed block, a CLAUDE.md import, and skill/work-directory .gitignore entries.
 Existing index.md and human instructions are preserved.
 Does not install the glin skill and does not stamp harness permission settings.
 
 Safe to rerun: refreshes an existing managed block and fills in missing files.
-Writes harness agent definitions first. Malformed glin blocks still fail.
+Writes stamped files atomically. Malformed glin blocks still fail.
 If a write fails, fix access to the reported path, then rerun glin init.
 Does not run git init. AGENTS.md placeholders are left for you to fill in.`
   ).argument("[directory]", "Target directory", ".").action(async (directory) => {
@@ -72043,8 +72007,7 @@ function registerUpgradeCommand(program3) {
 Updates the installed glin skill, then regenerates the versioned glin-managed
 block inside AGENTS.md, preserving human-owned content outside the markers.
 Adds a CLAUDE.md import and missing skill/work-directory .gitignore entries.
-Regenerates .claude/agents/glin-extractor.md (Haiku) and
-.codex/agents/glin-extractor.toml (GPT-6 Luna). Does not touch .pi/.
+Writes stamped files atomically. Does not touch .pi/.
 
 Runs \`npx skills update glin -p -y\`, or \`npx skills add\` when the lock
 says the install is local. If the installed bundle changes, upgrade re-runs

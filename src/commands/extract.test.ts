@@ -43,7 +43,7 @@ process.stdin.on("end", () => {
     process.stderr.write("stub failed\\n");
     process.exit(1);
   }
-  const system = argv[argv.indexOf("--system-prompt") + 1] || "";
+  const system = argv.includes("--system-prompt") ? argv[argv.indexOf("--system-prompt") + 1] : stdin;
   if (process.env.PI_STUB_BODY && !system.startsWith("You write navigation metadata")) {
     process.stdout.write(process.env.PI_STUB_BODY);
     return;
@@ -136,8 +136,8 @@ describe("pi driver", () => {
       const summaryPrompt = await readFile(join(SKILL_ROOT, "prompts", "summary.md"), "utf8");
       const calls = await stubCalls();
       expect(calls.map((call) => call.argv)).toEqual([
-        [...PI_FLAGS, "--system-prompt", htmlPrompt, "--append-system-prompt", "", "--model", "openai/gpt-5.6-luna"],
-        [...PI_FLAGS, "--system-prompt", summaryPrompt, "--append-system-prompt", "", "--model", "openai/gpt-5.6-luna"],
+        [...PI_FLAGS, "--system-prompt", htmlPrompt, "--append-system-prompt", ""],
+        [...PI_FLAGS, "--system-prompt", summaryPrompt, "--append-system-prompt", ""],
       ]);
       expect(calls[0].stdin).toBe([
         `<file name="${ARCHIVE}/index.html">`,
@@ -225,7 +225,7 @@ describe("pi driver", () => {
     });
   });
 
-  it("rejects a body with no H1 before the summary call", async () => {
+  it("no H1 before summary", async () => {
     await setup();
     const reply = `not markdown ${"x".repeat(250)}`;
     await withPi(PI_STUB, async () => {
@@ -244,6 +244,62 @@ describe("pi driver", () => {
       expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
       expect(existsSync(join(kbRoot, ".glin", "work", workId, "body.md"))).toBe(false);
     });
+  });
+});
+
+describe("custom CLI driver", () => {
+  it("stdin and shell command", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      // The stub is on PATH; quoting and arguments must survive shell dispatch.
+      const result = await runExtractCli([ARCHIVE, OUTPUT, "--cli", "pi 'argument with spaces'"]);
+      expect(result).toMatchObject({ code: 0, stderr: "" });
+      const calls = await stubCalls();
+      expect(calls).toHaveLength(2);
+      expect(calls.map((call) => call.argv)).toEqual([["argument with spaces"], ["argument with spaces"]]);
+      const htmlPrompt = await readFile(join(SKILL_ROOT, "prompts/extract-html.md"), "utf8");
+      const summaryPrompt = await readFile(join(SKILL_ROOT, "prompts/summary.md"), "utf8");
+      expect(calls[0].stdin).toBe([
+        htmlPrompt.trimEnd(), "", `<file name="${ARCHIVE}/index.html">`, HTML, "</file>", "",
+        "Extract the main content of this HTML page into faithful markdown.", BODY_CUE,
+      ].join("\n"));
+      expect(calls[1].stdin).toBe([
+        summaryPrompt.trimEnd(), "", "Extract navigation metadata for the following article:", SUMMARY_CUE,
+        "", "# My Post\n\nParagraph.",
+      ].join("\n"));
+      expect(await readFile(join(kbRoot, OUTPUT), "utf8")).toContain("# My Post\n\nParagraph.");
+    });
+  });
+
+  it("no H1 before summary", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      process.env.PI_STUB_BODY = "no title";
+      const result = await runExtractCli([ARCHIVE, OUTPUT, "--cli", "pi"]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("CLI extraction has no leading H1");
+      expect(result.stderr).toContain("Work directory kept");
+      expect(await stubCalls()).toHaveLength(1);
+    });
+  });
+
+  it("CLI failure", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      process.env.PI_STUB_FAIL = "1";
+      const result = await runExtractCli([ARCHIVE, OUTPUT, "--cli", "pi"]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("CLI exited 1: stub failed");
+      expect(result.stderr).toContain("Work directory kept");
+    });
+  });
+
+  it.each([["--cli", "pi", "--model", "custom/model"], ["--cli", " "]])("invalid options %j", async (...args) => {
+    await setup();
+    const result = await runExtractCli([ARCHIVE, OUTPUT, ...args]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toMatch(/--model applies only|--cli must not be empty/);
+    expect(existsSync(join(kbRoot, ".glin"))).toBe(false);
   });
 });
 

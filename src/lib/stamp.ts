@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { mkdir, open, readFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { BEGIN_GLIN, END_GLIN, findManagedBlock, resolveBaseDir } from "./kb.js";
 import { SKILL_ROOT } from "./paths.js";
@@ -55,10 +56,10 @@ export async function upgradeKnowledgeBase(directory?: string): Promise<UpgradeR
   const root = requireUpgradeable(directory);
   const agentsPath = join(root, "AGENTS.md");
   const existing = await readFile(agentsPath, "utf8");
-  const refreshed = await stampKnowledgeBase(root, existing, "upgrade");
+  const changed = await stampKnowledgeBase(root, existing, "upgrade");
   return {
     path: root,
-    refreshed: refreshed.map((path) => path === "AGENTS.md" ? "AGENTS.md (managed block)" : path),
+    refreshed: changed.map((path) => path === "AGENTS.md" ? "AGENTS.md (managed block)" : path),
   };
 }
 
@@ -88,13 +89,22 @@ async function stampKnowledgeBase(root: string, existing: string | undefined, co
     if (previous === content) return;
     await ensureDirectory(dirname(path));
     pendingPath = path;
-    const file = await open(path, "w");
-    // Opening creates or truncates the file, even if writing its body then fails.
-    changed.push(relative(root, path));
+    // Follow existing links, as the previous in-place write did, and retain private file modes.
+    const destination = previous === undefined ? path : realpathSync(path);
+    const mode = previous === undefined ? undefined : (await stat(destination)).mode;
+    const temporary = join(dirname(destination), `.glin-${randomUUID()}.tmp`);
     try {
-      await file.writeFile(content);
+      const file = await open(temporary, "wx", mode);
+      try {
+        await file.writeFile(content);
+        if (mode !== undefined) await file.chmod(mode);
+      } finally {
+        await file.close();
+      }
+      await rename(temporary, destination);
+      changed.push(relative(root, path));
     } finally {
-      await file.close();
+      await rm(temporary, { force: true });
     }
   }
 
@@ -112,8 +122,6 @@ async function stampKnowledgeBase(root: string, existing: string | undefined, co
   }
 
   try {
-    await writeIfChanged(join(root, ".claude", "agents", "glin-extractor.md"), rendered.claudeAgent);
-    await writeIfChanged(join(root, ".codex", "agents", "glin-extractor.toml"), rendered.codexAgent);
     await writeIfChanged(join(root, "AGENTS.md"), agents);
     const claudePath = join(root, "CLAUDE.md");
     if (!sameFile(claudePath, join(root, "AGENTS.md"))) {
@@ -129,8 +137,7 @@ async function stampKnowledgeBase(root: string, existing: string | undefined, co
     }
     return changed;
   } catch (error) {
-    const failure = error as NodeJS.ErrnoException;
-    const path = failure.path ?? pendingPath;
+    const path = pendingPath;
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
       `Failed to stamp ${path}: ${message}\n`

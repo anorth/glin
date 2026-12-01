@@ -32,15 +32,14 @@ or `this KB's stamped files differ from this glin; run glin upgrade`, run `glin 
 That updates the installed skill and refreshes the KB's stamped files.
 `glin upgrade --skip-skill-update` refreshes stamped files without running the skill installer.
 
-In Codex, `glin init` and `glin upgrade` write under `.codex/`, which the sandbox protects.
-Request approval / escalated permission for these commands up front.
 If init fails part-way, fix access to the reported path, then rerun `glin init`.
 Init safely completes missing setup and refreshes stamped files while preserving human-owned content.
 If upgrade's stamping step fails, fix access and rerun `glin upgrade`.
 
 ## Routing
 
-Read the relevant procedure before starting:
+Read the relevant procedure before starting.
+If `PI_CODING_AGENT` is set, read [pi.md](pi.md).
 
 | Task | Procedure or command |
 | --- | --- |

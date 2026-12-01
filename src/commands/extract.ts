@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { DEFAULT_EXTRACT_MODEL, finishExtract, prepareExtract, runExtract } from "../lib/extract.js";
+import { finishExtract, prepareExtract, runExtract } from "../lib/extract.js";
 
 export function registerExtractCommand(program: Command): void {
   const extract = program.command("extract").description("Extract an archive through a staged agent workflow");
@@ -36,15 +36,16 @@ export function registerExtractCommand(program: Command): void {
     });
   extract
     .command("run")
-    .summary("Prepare, extract with pi, and finish one archive")
-    .description(`Run prepare, two tool-less pi --print calls (body, then fields), and finish. Output must end in .md, or / to reuse a source whose raw names this archive, else derive a filename from the extracted H1 title. Prints finish's JSON {output, adopted, deduplicated}. Default model: ${DEFAULT_EXTRACT_MODEL}.`)
+    .summary("Prepare, extract through a harness CLI, and finish one archive")
+    .description("Run prepare, two harness calls (body, then fields), and finish. --cli runs a shell command from the KB root; each call receives the system prompt, a blank line, then framing/cues and input on stdin, and must return only the body or fields JSON on stdout. The command carries its own model. Without --cli, runs tool-less pi --print; --model is optional and otherwise Pi uses its own default. Output must end in .md, or / to derive a filename from the H1 or reuse a source for this archive. Prints finish's JSON {output, adopted, deduplicated}. Failed jobs remain in .glin/work/.")
     .argument("<archive>", "KB-relative archive directory under raw/")
     .argument("<output>", "KB-relative source path ending in .md, or directory under sources/ ending in /")
-    .option("--model <provider/id>", "Model as provider/id")
-    .action(async (archive: string, output: string, options: { model?: string }, command) => {
+    .option("--cli <command>", "Headless harness shell command (carries its own model)")
+    .option("--model <provider/id>", "Model for the default Pi command only; cannot combine with --cli")
+    .action(async (archive: string, output: string, options: { model?: string; cli?: string }, command) => {
       try {
         const { baseDir } = command.optsWithGlobals() as { baseDir?: string };
-        console.log(JSON.stringify(await runExtract({ archive, output, model: options.model, baseDir })));
+        console.log(JSON.stringify(await runExtract({ archive, output, model: options.model, cli: options.cli, baseDir })));
       } catch (error) {
         console.error(`glin extract run: ${error instanceof Error ? error.message : String(error)}`);
         process.exitCode = 1;

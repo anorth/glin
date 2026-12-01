@@ -10,9 +10,6 @@ import { requireBaseDir } from "./kb.js";
 import { SKILL_ROOT } from "./paths.js";
 import { extractPdfText } from "./pdf.js";
 
-/** Today's extract model. Not configurable beyond `extract run --model`. */
-export const DEFAULT_EXTRACT_MODEL = "openai/gpt-5.6-luna";
-
 /** Fields we read from meta.json for programmatic frontmatter. */
 type ArchiveMeta = {
   sourceUrl?: unknown;
@@ -182,16 +179,22 @@ export async function finishExtract(options: {
 }
 
 /**
- * Pi driver: prepare, two tool-less `pi --print` calls, finish.
+ * CLI driver: prepare, body and summary calls through the harness, finish.
  * A failed call leaves the work directory in place.
  */
 export async function runExtract(options: {
   archive: string;
   output: string;
   model?: string;
+  cli?: string;
   baseDir?: string;
 }): Promise<ExtractFinished> {
-  const model = options.model?.trim() || DEFAULT_EXTRACT_MODEL;
+  if (options.cli !== undefined && options.model !== undefined) {
+    throw new Error("--model applies only to the default Pi command; --cli carries its own model.");
+  }
+  if (options.cli !== undefined && !options.cli.trim()) throw new Error("--cli must not be empty.");
+  const model = options.model?.trim();
+  const command = options.cli === undefined ? "pi" : "CLI";
   const kbRoot = requireBaseDir(options.baseDir);
   const prepared = await prepareExtract({ archive: options.archive, output: options.output, baseDir: kbRoot });
   try {
@@ -201,8 +204,9 @@ export async function runExtract(options: {
       join(SKILL_ROOT, "prompts", isPdf ? "extract-pdf.md" : "extract-html.md"),
       "utf8",
     );
-    const body = (await piPrint({
+    const body = (await harnessPrint({
       model,
+      cli: options.cli,
       cwd: kbRoot,
       systemPrompt: extractPrompt,
       stdin: [
@@ -215,16 +219,17 @@ export async function runExtract(options: {
       ].join("\n"),
     })).trim();
     if (!body) {
-      throw new Error("pi returned an empty extraction.");
+      throw new Error(`${command} returned an empty extraction.`);
     }
     if (!leadingH1Title(body)) {
       const preview = body.length > 200 ? `${body.slice(0, 200)}…` : body;
-      throw new Error(`pi extraction has no leading H1. Model reply: ${preview}`);
+      throw new Error(`${command} extraction has no leading H1. Model reply: ${preview}`);
     }
     await writeFile(join(kbRoot, prepared.body), body);
     const summaryPrompt = await readFile(join(SKILL_ROOT, "prompts", "summary.md"), "utf8");
-    const fields = await piPrint({
+    const fields = await harnessPrint({
       model,
+      cli: options.cli,
       cwd: kbRoot,
       systemPrompt: summaryPrompt,
       stdin: [
@@ -235,13 +240,13 @@ export async function runExtract(options: {
       ].join("\n"),
     });
     if (!fields.trim()) {
-      throw new Error("pi returned an empty summary.");
+      throw new Error(`${command} returned an empty summary.`);
     }
     await writeFile(join(kbRoot, prepared.fields), fields);
     return await finishExtract({ workDir: prepared.workDir, baseDir: kbRoot });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    // Own line: do not mend this onto a multi-line pi error.
+    // Own line: do not mend this onto a multi-line CLI error.
     throw new Error(`${message}\nWork directory kept at ${prepared.workDir}.`);
   }
 }
@@ -252,10 +257,11 @@ function stripAnsi(text: string): string {
   return text.replace(new RegExp(`${esc}\\[[0-?]*[ -/]*[@-~]`, "g"), "");
 }
 
-/** One tool-less `pi --print`. The system prompt is the prompt file's text. */
-function piPrint(options: { model: string; systemPrompt: string; stdin: string; cwd: string }): Promise<string> {
+/** Custom commands receive the content rules before the framed input on stdin. */
+function harnessPrint(options: { cli?: string; model?: string; systemPrompt: string; stdin: string; cwd: string }): Promise<string> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn("pi", [
+    const command = options.cli === undefined ? "pi" : "CLI";
+    const args = [
       "--print",
       "--no-tools",
       "--no-session",
@@ -267,9 +273,11 @@ function piPrint(options: { model: string; systemPrompt: string; stdin: string; 
       // An empty value skips ~/.pi and project APPEND_SYSTEM.md. Omitting the flag makes Pi load them.
       "--append-system-prompt",
       "",
-      "--model",
-      options.model,
-    ], { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] });
+    ];
+    if (options.model) args.push("--model", options.model);
+    const child = options.cli === undefined
+      ? spawn("pi", args, { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] })
+      : spawn(options.cli, { shell: true, cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     let settled = false;
@@ -282,7 +290,7 @@ function piPrint(options: { model: string; systemPrompt: string; stdin: string; 
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
     child.on("error", (error) => {
       const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-      fail(new Error(missing ? "pi is not installed or not on PATH." : `pi failed to start: ${error.message}`));
+      fail(new Error(missing ? `${command} is not installed or not on PATH.` : `${command} failed to start: ${error.message}`));
     });
     child.on("close", (code, signal) => {
       if (settled) return;
@@ -293,11 +301,11 @@ function piPrint(options: { model: string; systemPrompt: string; stdin: string; 
       }
       const text = stripAnsi(Buffer.concat(stderr).toString("utf8")).trim();
       const detail = text.length > 500 ? `${text.slice(0, 500)}…` : text;
-      const status = signal ? `pi killed by ${signal}` : `pi exited ${code}`;
+      const status = signal ? `${command} killed by ${signal}` : `${command} exited ${code}`;
       reject(new Error(detail ? `${status}: ${detail}` : `${status}.`));
     });
     child.stdin.on("error", () => {});
-    child.stdin.end(options.stdin);
+    child.stdin.end(options.cli === undefined ? options.stdin : `${options.systemPrompt.trimEnd()}\n\n${options.stdin}`);
   });
 }
 
