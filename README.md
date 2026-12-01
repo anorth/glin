@@ -1,8 +1,8 @@
 # glin
 
-Command-line tool for building local, LLM-curated knowledge bases.
-glin does the mechanical work — fetching, indexing, search, extraction bookkeeping —
-and runs as a skill inside the user's harness (Claude Code or Codex).
+Agent skills and tooling for building local, LLM-curated knowledge bases.
+A `glin` binary does the mechanical work — fetching, indexing, search, extraction bookkeeping.
+A skill invoked by the user's agent harness (e.g. Claude Code or Codex) describes the knowledge base conventions and workflows.
 The harness does the reading, writing, and curation.
 
 This repo is the **tool**. Knowledge bases are separate directories.
