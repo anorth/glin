@@ -11,12 +11,15 @@ Here, `glin` means `node <skill-dir>/scripts/glin.mjs` as described in [SKILL.md
 
 Choose the output path using the article title and the KB's organization conventions.
 Use a title-based filename with minimal punctuation, rather than a URL slug.
-Use a full output path when the title is known from archive metadata or supplied by the user.
+Use a full output path when the title is known from `meta.json`'s `title`, or supplied by the user.
 Otherwise pass the destination directory with a trailing slash, such as `sources/example.com/`.
-Finish derives the filename from the extracted H1 title; do not read raw input in the main context to choose a filename.
+If that directory already has a source whose frontmatter `raw` names this archive, finish reuses it even when the H1 changed.
+Otherwise finish derives the filename from the extracted H1 title.
+Do not read raw input in the main context to choose a filename.
 Both paths must be KB-relative, with no `..` segments.
 
 When `PI_CODING_AGENT` is set, Pi is the harness.
+Check once per session with `printenv PI_CODING_AGENT`.
 Run `glin extract run` once per archive, and wait for it to finish before the next.
 Do not dispatch `glin-extractor`, and do not read the raw input in the main context.
 
@@ -26,10 +29,10 @@ glin extract run raw/example.com/my-post "sources/example.com/My Post.md"
 
 Pass a destination directory with a trailing slash when the title is not known.
 Add `--model provider/id` only when the user names a model.
-The default is `openai/gpt-5.6-luna`.
 The command prints finish's JSON (`output`, `adopted`, `deduplicated`).
 Report `ok <output>` using that `output` path, or `failed <archive>: <reason>`.
 On failure, the command prints the reason on stderr and keeps the work directory.
+If the failure is a missing API key or an unknown model, stop and ask the user which provider/id to pass with `--model`.
 Do not fall back to a subagent or to the inline flow.
 After all archives, run `glin index`.
 
@@ -37,8 +40,8 @@ When `PI_CODING_AGENT` is not set, and the harness has native subagents
 and the named `glin-extractor` is available, use it for each archive.
 In Claude Code, select `glin-extractor` as the subagent type; its definition selects Haiku.
 In Codex, call `spawn_agent` with `agent_type: "glin-extractor"` and the two-line task below as `message`.
-After successful spawn calls, wait for those spawned agents to finish; do not wait before dispatching them.
-Its `.codex/agents/glin-extractor.toml` definition selects the cheap `gpt-6-luna` model.
+Codex may offer `glin-extractor` only in a trusted project.
+The `.codex/agents/glin-extractor.toml` definition selects the cheap `gpt-6-luna` model.
 The agent inherits the parent session's sandbox and approval settings; it needs workspace reads and writes,
 and shell access to the glin script, but no network access.
 Send only this two-line task, substituting the actual paths:
@@ -52,6 +55,7 @@ Dispatch up to four distinct archives in parallel, wait for their one-line resul
 Do not prepare the same archive concurrently.
 Ensure different archives have distinct explicit output filenames before dispatch; directory outputs may be shared.
 Finish refuses collisions with sources belonging to another archive, including when titles resolve to the same filename.
+On a title collision, retry that archive with an explicit output path (prepare again).
 The extractor handles prepare, all raw reads, body and metadata writing, and finish in its own context.
 Collect `ok <output>` or `failed <archive>: <reason>`; do not read raw input or resulting sources in the main agent.
 Report those lines to the user, including failures, then run `glin index` after all batches finish.
@@ -107,8 +111,6 @@ The main agent performs this middle step itself.
    Infer author and publication only when present in the content; use a display name, not a URL.
    Metadata recorded by fetch takes precedence over inferred author and publication.
 
-The shared prompts describe a tool-less reply format, which `extract run` uses.
-In this inline flow, read and write the files using the harness's tools instead of returning their contents in chat.
 Do not use scripts to select main content or generate prose.
 
 ## Inline fallback: finish
@@ -119,13 +121,15 @@ glin extract finish .glin/work/my-post-<hash>
 
 Finish reads `job.json`, `body.md`, and `fields.json`, builds frontmatter,
 adopts archive images into `assets/`, validates image references, and writes the source.
-For a directory output, finish names the file from the H1, removing unsafe filename characters,
-collapsing whitespace, and capping the basename at 200 UTF-8 bytes before adding `.md`.
-Hidden filenames and the reserved names `index.md` and `log.md` are refused for directory outputs;
-report the error so the caller can supply an explicit source filename.
+For a directory output, finish reuses a source already in that directory whose frontmatter `raw` names this archive, even when the H1 changed.
+Otherwise it names the file from the H1: unsafe characters become spaces, whitespace is collapsed,
+trailing dots and spaces are trimmed, and the basename is capped at 200 UTF-8 bytes before `.md` is added.
+Hidden filenames and the reserved names `index.md` and `log.md` are refused, including when passed as an explicit path.
+Report that error and supply an explicit source filename that is not hidden or reserved.
 It prints JSON with `output`, `adopted`, and `deduplicated`, then removes the work directory.
 On failure it exits non-zero, explains the error on stderr, and keeps the job for inspection.
 Correct the body or fields and retry finish; do not re-prepare unless starting over.
+On a title collision, prepare again with an explicit output path. Finish cannot change the path stored in the job.
 Re-extraction of the same archive overwrites the output by default; do not ask or warn.
 An existing output from a different or unknown archive is refused; report the failure without changing the path.
 Do not hand-edit the resulting source; re-extract to change it.

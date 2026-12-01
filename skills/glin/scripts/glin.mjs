@@ -57008,9 +57008,9 @@ var package_default = {
 
 // src/lib/extract.ts
 import { spawn } from "node:child_process";
-import { createHash as createHash2, randomUUID } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import { existsSync as existsSync6 } from "node:fs";
-import { link as link2, mkdir as mkdir2, readFile as readFile3, rename, rm, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir2, readFile as readFile3, readdir as readdir2, rm, writeFile as writeFile2 } from "node:fs/promises";
 import { basename as basename2, dirname as dirname2, isAbsolute as isAbsolute2, join as join7, relative as relative2, resolve as resolve3 } from "node:path";
 
 // src/lib/assets.ts
@@ -67092,7 +67092,7 @@ function compiler(options) {
     transforms: [],
     canContainEols: ["emphasis", "fragment", "heading", "paragraph", "strong"],
     enter: {
-      autolink: opener(link3),
+      autolink: opener(link2),
       autolinkProtocol: onenterdata,
       autolinkEmail: onenterdata,
       atxHeading: opener(heading2),
@@ -67120,7 +67120,7 @@ function compiler(options) {
       htmlTextData: onenterdata,
       image: opener(image2),
       label: buffer,
-      link: opener(link3),
+      link: opener(link2),
       listItem: opener(listItem2),
       listItemValue: onenterlistitemvalue,
       listOrdered: opener(list4, onenterlistordered),
@@ -67672,7 +67672,7 @@ function compiler(options) {
       alt: null
     };
   }
-  function link3() {
+  function link2() {
     return {
       type: "link",
       title: null,
@@ -69447,41 +69447,6 @@ async function walkDir(absDir, relDir, files) {
   }
 }
 
-// src/lib/kb.ts
-import { existsSync as existsSync4, readFileSync } from "node:fs";
-import { join as join5, resolve as resolve2 } from "node:path";
-var BEGIN_GLIN = "<!-- BEGIN GLIN -->";
-var END_GLIN = "<!-- END GLIN -->";
-function resolveBaseDir(baseDir, warn2 = true) {
-  const root2 = baseDir ? resolve2(process.cwd(), baseDir) : process.cwd();
-  const agentsPath = join5(root2, "AGENTS.md");
-  if (warn2 && existsSync4(agentsPath)) {
-    const agents = readFileSync(agentsPath, "utf8");
-    const start = agents.indexOf(BEGIN_GLIN);
-    const end = agents.indexOf(END_GLIN);
-    if (start !== -1 && end > start) {
-      const version = agents.slice(start, end).match(/<!-- glin-version: (\d+\.\d+\.\d+) -->/)?.[1];
-      const current = package_default.version.split(".").map(Number);
-      const stamped = (version ?? "0.0.0").split(".").map(Number);
-      const difference = stamped.findIndex((part, i2) => part !== current[i2]);
-      if (!version || difference !== -1 && stamped[difference] < current[difference]) {
-        console.error(`glin: this KB was stamped by glin ${version ?? "unversioned"}; run glin upgrade`);
-      }
-    }
-  }
-  return root2;
-}
-function requireBaseDir(baseDir, warn2 = true) {
-  const root2 = resolveBaseDir(baseDir, warn2);
-  const rawDir = join5(root2, "raw");
-  if (!existsSync4(rawDir)) {
-    throw new Error(
-      `Not a knowledge base: raw/ directory not found in ${root2}. Pass --base-dir or run from the KB root.`
-    );
-  }
-  return root2;
-}
-
 // src/lib/frontmatter.ts
 var import_yaml = __toESM(require_dist(), 1);
 function parseFrontmatter(content3) {
@@ -69523,6 +69488,48 @@ function asMap(value) {
   }
   return {};
 }
+
+// src/lib/kb.ts
+import { existsSync as existsSync4, readFileSync } from "node:fs";
+import { join as join5, resolve as resolve2 } from "node:path";
+var BEGIN_GLIN = "<!-- BEGIN GLIN -->";
+var END_GLIN = "<!-- END GLIN -->";
+function resolveBaseDir(baseDir, warn2 = true) {
+  const root2 = baseDir ? resolve2(process.cwd(), baseDir) : process.cwd();
+  const agentsPath = join5(root2, "AGENTS.md");
+  if (warn2 && existsSync4(agentsPath)) {
+    const agents = readFileSync(agentsPath, "utf8");
+    const start = agents.indexOf(BEGIN_GLIN);
+    const end = agents.indexOf(END_GLIN);
+    if (start !== -1 && end > start) {
+      const version = agents.slice(start, end).match(/<!-- glin-version: (\d+\.\d+\.\d+) -->/)?.[1];
+      const current = package_default.version.split(".").map(Number);
+      const stamped = (version ?? "0.0.0").split(".").map(Number);
+      const difference = stamped.findIndex((part, i2) => part !== current[i2]);
+      if (!version || difference !== -1 && stamped[difference] < current[difference]) {
+        console.error(`glin: this KB was stamped by glin ${version ?? "unversioned"}; run glin upgrade`);
+      }
+    }
+  }
+  return root2;
+}
+function requireBaseDir(baseDir, warn2 = true) {
+  const root2 = resolveBaseDir(baseDir, warn2);
+  const rawDir = join5(root2, "raw");
+  if (!existsSync4(rawDir)) {
+    throw new Error(
+      `Not a knowledge base: raw/ directory not found in ${root2}. Pass --base-dir or run from the KB root.`
+    );
+  }
+  return root2;
+}
+
+// src/lib/paths.ts
+import { existsSync as existsSync5 } from "node:fs";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { dirname, join as join6 } from "node:path";
+var moduleDir = dirname(fileURLToPath2(import.meta.url));
+var SKILL_ROOT = existsSync5(join6(moduleDir, "..", "SKILL.md")) ? join6(moduleDir, "..") : join6(moduleDir, "..", "..", "skills", "glin");
 
 // node_modules/unpdf/dist/index.mjs
 function polyfillDOMMatrix2() {
@@ -69646,13 +69653,6 @@ async function extractPdfText(body) {
   return text5.trim();
 }
 
-// src/lib/paths.ts
-import { existsSync as existsSync5 } from "node:fs";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { dirname, join as join6 } from "node:path";
-var moduleDir = dirname(fileURLToPath2(import.meta.url));
-var SKILL_ROOT = existsSync5(join6(moduleDir, "..", "SKILL.md")) ? join6(moduleDir, "..") : join6(moduleDir, "..", "..", "skills", "glin");
-
 // src/lib/extract.ts
 var DEFAULT_EXTRACT_MODEL = "openai/gpt-5.6-luna";
 async function inspectExtractArchive(kbRoot, archive, output) {
@@ -69675,20 +69675,28 @@ async function inspectExtractArchive(kbRoot, archive, output) {
   if (!directoryOutput && !outputRel.endsWith(".md")) {
     throw new Error(`Output path must end in .md or /: ${outputRel}`);
   }
+  if (!directoryOutput) {
+    assertExplicitSourceName(outputRel);
+  }
   const archivePath = resolveWithinKb(kbRoot, archiveRel);
   const outputPath = resolveWithinKb(kbRoot, outputRel);
   if (!archivePath || !outputPath) {
     throw new Error("Extraction path escapes KB root.");
   }
   const metaPath = join7(archivePath, "meta.json");
+  const meta = await readJsonFile(
+    metaPath,
+    `meta.json not found in ${archiveRel}`,
+    `meta.json in ${archiveRel} is not valid JSON.`
+  );
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    throw new Error(`meta.json in ${archiveRel} is not a JSON object.`);
+  }
+  requireArchiveMeta(meta, archiveRel);
   const hasHtml = existsSync6(join7(archivePath, "index.html"));
   const hasPdf = existsSync6(join7(archivePath, "document.pdf"));
-  if (!existsSync6(metaPath) || !hasHtml && !hasPdf) {
-    throw new Error(`Archive incomplete or missing (need meta.json + index.html or document.pdf): ${archiveRel}`);
-  }
-  const meta = JSON.parse(await readFile3(metaPath, "utf8"));
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
-    throw new Error(`Invalid meta.json: ${archiveRel}`);
+  if (!hasHtml && !hasPdf) {
+    throw new Error(`Archive incomplete (need index.html or document.pdf): ${archiveRel}`);
   }
   return {
     kbRoot,
@@ -69713,8 +69721,7 @@ async function prepareExtract(options) {
   const kbRoot = requireBaseDir(options.baseDir);
   const archive = await inspectExtractArchive(kbRoot, options.archive, options.output);
   const input = await readExtractInput(archive);
-  const archiveId = relative2(kbRoot, archive.archivePath).replaceAll("\\", "/");
-  const hash = createHash2("sha256").update(archiveId).digest("hex").slice(0, 16);
+  const hash = createHash2("sha256").update(archive.archiveRel).digest("hex").slice(0, 16);
   const slug = basename2(archive.archivePath).replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 40);
   const workDir = `.glin/work/${slug}-${hash}`;
   const workPath = join7(kbRoot, workDir);
@@ -69731,7 +69738,8 @@ async function prepareExtract(options) {
     input: inputPath,
     kind: archive.kind,
     body: `${workDir}/body.md`,
-    fields: `${workDir}/fields.json`
+    fields: `${workDir}/fields.json`,
+    archive: archive.archiveRel
   };
 }
 async function finishExtract(options) {
@@ -69741,14 +69749,26 @@ async function finishExtract(options) {
   if (!workPath || !/^\.glin\/work\/[^/]+$/.test(relative2(kbRoot, workPath).replaceAll("\\", "/"))) {
     throw new Error(`Work directory must be a KB-relative .glin/work/<id> path: ${options.workDir}`);
   }
-  const job = JSON.parse(await readFile3(join7(workPath, "job.json"), "utf8"));
+  const workRel = relative2(kbRoot, workPath).replaceAll("\\", "/");
+  const jobText = await readTextFile(
+    join7(workPath, "job.json"),
+    `job.json not found in ${workRel}; prepare this archive again`
+  );
+  const job = parseJsonText(jobText, `job.json in ${workRel} is not valid JSON.`);
   if (!job || typeof job !== "object" || !("archive" in job) || !("output" in job) || typeof job.archive !== "string" || typeof job.output !== "string") {
-    throw new Error("Invalid extraction job.json (need archive and output).");
+    throw new Error(`Invalid extraction job.json in ${workRel} (need archive and output).`);
   }
   const archive = await inspectExtractArchive(kbRoot, job.archive, job.output);
-  const body = await readFile3(join7(workPath, "body.md"), "utf8");
-  const fields = await readFile3(join7(workPath, "fields.json"), "utf8");
-  const result = await writeExtractedSource(archive, body, fields);
+  const body = await readTextFile(
+    join7(workPath, "body.md"),
+    `body.md not found in ${workRel}; write it before finish`
+  );
+  const fieldsText = await readTextFile(
+    join7(workPath, "fields.json"),
+    `fields.json not found in ${workRel}; write it before finish`
+  );
+  assertFieldsJson(fieldsText, `fields.json in ${workRel} is not valid JSON.`);
+  const result = await writeExtractedSource(archive, body, fieldsText);
   await rm(workPath, { recursive: true });
   return result;
 }
@@ -69757,7 +69777,6 @@ async function runExtract(options) {
   const prepared = await prepareExtract(options);
   const kbRoot = resolve3(options.baseDir ?? process.cwd());
   try {
-    const job = JSON.parse(await readFile3(join7(kbRoot, prepared.workDir, "job.json"), "utf8"));
     const input = await readFile3(join7(kbRoot, prepared.input), "utf8");
     const isPdf = prepared.kind === "pdf";
     const extractPrompt = await readFile3(
@@ -69769,16 +69788,20 @@ async function runExtract(options) {
       cwd: kbRoot,
       systemPrompt: extractPrompt,
       stdin: [
-        `<file name="${job.archive}/${isPdf ? "document.pdf.txt" : "index.html"}">`,
+        `<file name="${prepared.archive}/${isPdf ? "document.pdf.txt" : "index.html"}">`,
         input,
         "</file>",
         "",
-        `Extract the main content of this ${isPdf ? "PDF" : "HTML page"} into faithful markdown.
-Return only the markdown body (no frontmatter). Start with an H1 title.`
+        `Extract the main content of this ${isPdf ? "PDF" : "HTML page"} into faithful markdown.`,
+        "Return only the markdown body (no frontmatter, no preamble, no fences). Start with an H1 title."
       ].join("\n")
     })).trim();
     if (!body) {
       throw new Error("pi returned an empty extraction.");
+    }
+    if (!leadingH1Title(body)) {
+      const preview = body.length > 200 ? `${body.slice(0, 200)}\u2026` : body;
+      throw new Error(`pi extraction has no leading H1. Model reply: ${preview}`);
     }
     await writeFile2(join7(kbRoot, prepared.body), body);
     const summaryPrompt = await readFile3(join7(SKILL_ROOT, "prompts", "summary.md"), "utf8");
@@ -69786,7 +69809,12 @@ Return only the markdown body (no frontmatter). Start with an H1 title.`
       model,
       cwd: kbRoot,
       systemPrompt: summaryPrompt,
-      stdin: ["Extract navigation metadata for the following article:", "", body].join("\n")
+      stdin: [
+        "Extract navigation metadata for the following article:",
+        "Reply with a single JSON object only \u2014 no markdown fences, no preamble, no commentary.",
+        "",
+        body
+      ].join("\n")
     });
     if (!fields.trim()) {
       throw new Error("pi returned an empty summary.");
@@ -69795,8 +69823,8 @@ Return only the markdown body (no frontmatter). Start with an H1 title.`
     return await finishExtract({ workDir: prepared.workDir, baseDir: options.baseDir, warnStamp: false });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const sentence = message.endsWith(".") ? message : `${message}.`;
-    throw new Error(`${sentence} Work directory kept at ${prepared.workDir}.`);
+    throw new Error(`${message}
+Work directory kept at ${prepared.workDir}.`);
   }
 }
 function stripAnsi(text5) {
@@ -69857,21 +69885,14 @@ async function writeExtractedSource(archive, body, fieldsText) {
   if (!title) {
     throw new Error("Extraction aborted: body must start with an ATX H1 title (# ...).");
   }
-  const outputRel = archive.outputRel.endsWith("/") ? `${archive.outputRel}${titleFilename(title)}.md` : archive.outputRel;
+  const outputRel = archive.outputRel.endsWith("/") ? await directoryOutputRel(archive, title) : archive.outputRel;
   const outputPath = resolve3(archive.kbRoot, outputRel);
   const fields = parseSummaryPayload(fieldsText);
   if (!fields) {
     throw new Error("Invalid fields JSON (need non-empty description, author, publication).");
   }
-  const { meta } = archive;
-  const sourceUrl = resolveSourceUrl(meta);
-  if (!sourceUrl) {
-    throw new Error("meta.json missing usable sourceUrl / finalUrl / canonicalUrl.");
-  }
-  const fetched = fetchedDate(meta.fetched);
-  if (!fetched) {
-    throw new Error("meta.json missing usable fetched timestamp.");
-  }
+  const { sourceUrl, fetched } = requireArchiveMeta(archive.meta, archive.archiveRel);
+  await refuseForeignOutput(archive, outputPath, outputRel);
   const adoption = await adoptSourceAssets({
     markdown: bodyMarkdown,
     archivePath: archive.archivePath,
@@ -69894,43 +69915,79 @@ async function writeExtractedSource(archive, body, fieldsText) {
     type: archive.kind === "pdf" ? "Paper" : "Article",
     archiveRel: archive.archiveRel,
     title,
-    author: optionalMetaString(meta.author) ?? fields.author,
-    publication: optionalMetaString(meta.publication) ?? fields.publication,
+    author: optionalMetaString(archive.meta.author) ?? fields.author,
+    publication: optionalMetaString(archive.meta.publication) ?? fields.publication,
     resource: sourceUrl,
     fetched,
     description: fields.description
   });
-  await mkdir2(dirname2(outputPath), { recursive: true });
   const document4 = `${frontmatter}
 ${adoption.markdown.trimStart()}`;
-  const temporaryPath = join7(dirname2(outputPath), `.glin-extract-${randomUUID()}.tmp`);
+  await mkdir2(dirname2(outputPath), { recursive: true });
   try {
-    await writeFile2(temporaryPath, document4, { encoding: "utf8", flag: "wx" });
-    try {
-      await link2(temporaryPath, outputPath);
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-      const { data } = parseFrontmatter(await readFile3(outputPath, "utf8"));
-      const existingArchive = typeof data.raw === "string" && normalizeKbRelative(data.raw);
-      if (!existingArchive || resolveWithinKb(archive.kbRoot, existingArchive) !== archive.archivePath) {
-        throw new Error(`Output already exists for a different or unknown archive: ${outputRel}`);
-      }
-      await rename(temporaryPath, outputPath);
-    }
-  } finally {
-    await rm(temporaryPath, { force: true });
+    await writeFile2(outputPath, document4, { encoding: "utf8", flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    await refuseForeignOutput(archive, outputPath, outputRel);
+    await writeFile2(outputPath, document4, { encoding: "utf8" });
   }
   return { output: outputRel, adopted: adoption.adopted, deduplicated: adoption.deduplicated };
 }
+async function directoryOutputRel(archive, title) {
+  const dirPath = resolve3(archive.kbRoot, archive.outputRel);
+  const matches = [];
+  if (existsSync6(dirPath)) {
+    for (const entry of await readdir2(dirPath, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+      const { data } = parseFrontmatter(await readFile3(join7(dirPath, entry.name), "utf8"));
+      if (rawMatchesArchive(archive, data.raw)) matches.push(entry.name);
+    }
+  }
+  if (matches.length > 1) {
+    matches.sort();
+    throw new Error(
+      `Extraction aborted: several sources in ${archive.outputRel} already name this archive: ${matches.join(", ")}. Pass an explicit source path, or remove the extra file.`
+    );
+  }
+  if (matches.length === 1) {
+    return `${archive.outputRel}${matches[0]}`;
+  }
+  return `${archive.outputRel}${titleFilename(title)}.md`;
+}
+async function refuseForeignOutput(archive, outputPath, outputRel) {
+  let existing;
+  try {
+    existing = await readFile3(outputPath, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  const { data } = parseFrontmatter(existing);
+  if (!rawMatchesArchive(archive, data.raw)) {
+    throw new Error(`Output already exists for a different or unknown archive: ${outputRel}`);
+  }
+}
+function rawMatchesArchive(archive, raw) {
+  if (typeof raw !== "string") return false;
+  const existing = normalizeKbRelative(raw);
+  return !!existing && resolveWithinKb(archive.kbRoot, existing) === archive.archivePath;
+}
+function assertExplicitSourceName(outputRel) {
+  const filename = basename2(outputRel);
+  if (filename.startsWith(".") || !isConceptMarkdown(filename)) {
+    throw new Error(`Output path is a reserved or hidden filename: ${outputRel}`);
+  }
+}
 function titleFilename(title) {
-  const chars = Array.from(title.replace(/[/\\:*?"<>|\p{Cc}]/gu, "").replace(/\s+/g, " ").trim());
+  const cleaned = title.replace(/[/\\:*?"<>|\p{Cc}]/gu, " ").replace(/\s+/g, " ").trim().replace(/[.\s]+$/u, "").trim();
+  const chars = Array.from(cleaned);
   while (Buffer.byteLength(chars.join("")) > 200) chars.pop();
-  const name = chars.join("").trim();
+  const name = chars.join("").replace(/[.\s]+$/u, "").trim();
   if (!name || name === "." || name === "..") {
     throw new Error("Extraction aborted: H1 title has no usable filename characters.");
   }
   if (name.startsWith(".") || !isConceptMarkdown(`${name}.md`)) {
-    throw new Error("Extraction aborted: H1 resolves to a reserved or hidden filename; supply an explicit source filename.");
+    throw new Error("Extraction aborted: H1 resolves to a reserved or hidden filename; supply an explicit source filename that is not hidden or reserved.");
   }
   return name;
 }
@@ -69958,6 +70015,17 @@ function buildSourceFrontmatter(fields) {
 }
 function yamlScalar(value) {
   return JSON.stringify(value);
+}
+function requireArchiveMeta(meta, archiveRel) {
+  const sourceUrl = resolveSourceUrl(meta);
+  if (!sourceUrl) {
+    throw new Error(`meta.json missing usable sourceUrl / finalUrl / canonicalUrl (${archiveRel}/meta.json).`);
+  }
+  const fetched = fetchedDate(meta.fetched);
+  if (!fetched) {
+    throw new Error(`meta.json missing usable fetched timestamp (${archiveRel}/meta.json).`);
+  }
+  return { sourceUrl, fetched };
 }
 function resolveSourceUrl(meta) {
   return optionalMetaString(meta.canonicalUrl) ?? optionalMetaString(meta.finalUrl) ?? optionalMetaString(meta.sourceUrl);
@@ -70019,6 +70087,13 @@ function optionalInferredString(value) {
   }
   return trimmed;
 }
+function assertFieldsJson(text5, invalidMessage) {
+  try {
+    JSON.parse(stripJsonFences(text5.trim()));
+  } catch {
+    throw new Error(invalidMessage);
+  }
+}
 function stripJsonFences(text5) {
   const fenced = text5.match(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i);
   return fenced ? fenced[1].trim() : text5;
@@ -70026,16 +70101,34 @@ function stripJsonFences(text5) {
 function normalizeDescription(text5) {
   return text5.trim().replace(/^["'`]+|["'`]+$/g, "").replace(/\s+/g, " ").trim();
 }
+async function readTextFile(path2, missingMessage) {
+  try {
+    return await readFile3(path2, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") throw new Error(missingMessage);
+    throw error;
+  }
+}
+async function readJsonFile(path2, missingMessage, invalidMessage) {
+  return parseJsonText(await readTextFile(path2, missingMessage), invalidMessage);
+}
+function parseJsonText(text5, invalidMessage) {
+  try {
+    return JSON.parse(text5);
+  } catch {
+    throw new Error(invalidMessage);
+  }
+}
 function normalizeKbRelative(p2) {
   const trimmed = p2.trim().replace(/\\/g, "/").replace(/\/+$/, "");
   if (!trimmed || isAbsolute2(trimmed)) {
     return null;
   }
-  const segs = trimmed.split("/");
-  if (segs.includes("..") || segs.includes("")) {
+  const segs = trimmed.split("/").filter((seg) => seg !== ".");
+  if (segs.length === 0 || segs.includes("..") || segs.includes("")) {
     return null;
   }
-  return trimmed;
+  return segs.join("/");
 }
 function resolveWithinKb(kbRoot, relPath) {
   const resolved = resolve3(kbRoot, relPath);
@@ -70049,16 +70142,18 @@ function resolveWithinKb(kbRoot, relPath) {
 // src/commands/extract.ts
 function registerExtractCommand(program3) {
   const extract = program3.command("extract").description("Extract an archive through a staged agent workflow");
-  extract.command("prepare").description("Validate raw/<archive> and a sources/ output path, then stage input and job files in .glin/work/. Output must end in .md, or / to derive a filename from the extracted H1 title. Prints JSON {workDir, input, kind, body, fields} with KB-relative paths. A fresh prepare clears the previous job for this archive.").argument("<archive>", "KB-relative archive directory under raw/").argument("<output>", "KB-relative source path ending in .md, or directory under sources/ ending in /").action(async (archive, output, _options, command) => {
+  extract.command("prepare").summary("Stage one archive and its output path for extraction").description("Validate raw/<archive> and a sources/ output path, then stage input and job files in .glin/work/. Output must end in .md, or / to reuse a source whose raw names this archive, else derive a filename from the extracted H1 title. Prints JSON {workDir, input, kind, body, fields} with KB-relative paths. A fresh prepare clears the previous job for this archive.").argument("<archive>", "KB-relative archive directory under raw/").argument("<output>", "KB-relative source path ending in .md, or directory under sources/ ending in /").action(async (archive, output, _options, command) => {
     try {
       const { baseDir } = command.optsWithGlobals();
-      console.log(JSON.stringify(await prepareExtract({ archive, output, baseDir })));
+      const prepared = await prepareExtract({ archive, output, baseDir });
+      const { workDir, input, kind, body, fields } = prepared;
+      console.log(JSON.stringify({ workDir, input, kind, body, fields }));
     } catch (error) {
       console.error(`glin extract prepare: ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = 1;
     }
   });
-  extract.command("finish").description("Read job.json, body.md (leading H1), and fields.json (description, author, publication); build frontmatter, adopt images, and write the source. Directory outputs use a sanitized H1 filename. Refuses to overwrite a source from another archive. Prints JSON {output, adopted, deduplicated} with the final output path. Removes the job on success; keeps it on failure.").argument("<workDir>", "KB-relative .glin/work/<id> directory returned by prepare").action(async (workDir, _options, command) => {
+  extract.command("finish").summary("Validate a staged job and write the source").description("Read job.json, body.md (leading H1), and fields.json (description, author, publication); build frontmatter, adopt images, and write the source. Directory outputs reuse a source whose raw names this archive, or a sanitized H1 filename. Refuses to overwrite a source from another archive. Prints JSON {output, adopted, deduplicated} with the final output path. Removes the job on success; keeps it on failure.").argument("<workDir>", "KB-relative .glin/work/<id> directory returned by prepare").action(async (workDir, _options, command) => {
     try {
       const { baseDir } = command.optsWithGlobals();
       console.log(JSON.stringify(await finishExtract({ workDir, baseDir })));
@@ -70067,7 +70162,7 @@ function registerExtractCommand(program3) {
       process.exitCode = 1;
     }
   });
-  extract.command("run").description(`Run prepare, two tool-less pi --print calls (body, then fields), and finish. Output must end in .md, or / to derive a filename from the extracted H1 title. Prints finish's JSON {output, adopted, deduplicated}. Default model: ${DEFAULT_EXTRACT_MODEL}.`).argument("<archive>", "KB-relative archive directory under raw/").argument("<output>", "KB-relative source path ending in .md, or directory under sources/ ending in /").option("--model <provider/id>", "Model as provider/id").action(async (archive, output, options, command) => {
+  extract.command("run").summary("Prepare, extract with pi, and finish one archive").description(`Run prepare, two tool-less pi --print calls (body, then fields), and finish. Output must end in .md, or / to reuse a source whose raw names this archive, else derive a filename from the extracted H1 title. Prints finish's JSON {output, adopted, deduplicated}. Default model: ${DEFAULT_EXTRACT_MODEL}.`).argument("<archive>", "KB-relative archive directory under raw/").argument("<output>", "KB-relative source path ending in .md, or directory under sources/ ending in /").option("--model <provider/id>", "Model as provider/id").action(async (archive, output, options, command) => {
     try {
       const { baseDir } = command.optsWithGlobals();
       console.log(JSON.stringify(await runExtract({ archive, output, model: options.model, baseDir })));
@@ -70081,7 +70176,7 @@ function registerExtractCommand(program3) {
 // src/lib/fetch.ts
 import { randomBytes } from "node:crypto";
 import { existsSync as existsSync7 } from "node:fs";
-import { mkdir as mkdir3, rename as rename2, rm as rm2, writeFile as writeFile3 } from "node:fs/promises";
+import { mkdir as mkdir3, rename, rm as rm2, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join8 } from "node:path";
 
 // src/lib/html.ts
@@ -70195,12 +70290,12 @@ function readTitle(root2) {
   return title || null;
 }
 function readCanonicalUrl(root2, baseUrl) {
-  for (const link3 of root2.querySelectorAll("link[href]")) {
-    const rel = link3.getAttribute("rel")?.toLowerCase() ?? "";
+  for (const link2 of root2.querySelectorAll("link[href]")) {
+    const rel = link2.getAttribute("rel")?.toLowerCase() ?? "";
     if (!rel.split(/\s+/).includes("canonical")) {
       continue;
     }
-    const href = link3.getAttribute("href");
+    const href = link2.getAttribute("href");
     if (href) {
       return resolveUrl(href, baseUrl);
     }
@@ -70339,12 +70434,12 @@ async function rewriteImageTags(options) {
 }
 async function rewriteStylesheetLinks(options) {
   let localizedCount = 0;
-  for (const link3 of options.root.querySelectorAll("link[href]")) {
-    const rel = link3.getAttribute("rel")?.toLowerCase() ?? "";
+  for (const link2 of options.root.querySelectorAll("link[href]")) {
+    const rel = link2.getAttribute("rel")?.toLowerCase() ?? "";
     if (!rel.split(/\s+/).includes("stylesheet")) {
       continue;
     }
-    const href = link3.getAttribute("href");
+    const href = link2.getAttribute("href");
     if (!href || !isLocalizableUrl(href)) {
       continue;
     }
@@ -70353,8 +70448,8 @@ async function rewriteStylesheetLinks(options) {
     if (!localPath) {
       continue;
     }
-    link3.setAttribute("data-original-href", absoluteUrl);
-    link3.setAttribute("href", localPath);
+    link2.setAttribute("data-original-href", absoluteUrl);
+    link2.setAttribute("href", localPath);
     localizedCount += 1;
   }
   return { localizedCount };
@@ -70696,7 +70791,7 @@ async function archivePdf(options) {
       "utf8"
     );
     await rm2(archiveAbs, { recursive: true, force: true });
-    await rename2(stagingPath, archiveAbs);
+    await rename(stagingPath, archiveAbs);
     options.log(`Archived to ${archiveRel}`);
     return { ...meta, archivePath: archiveRel };
   } catch (error) {
@@ -70786,7 +70881,7 @@ async function archiveHtml(options) {
       "utf8"
     );
     await rm2(archiveAbs, { recursive: true, force: true });
-    await rename2(stagingPath, archiveAbs);
+    await rename(stagingPath, archiveAbs);
     options.log(`Archived to ${archiveRel}`);
     return { ...meta, archivePath: archiveRel };
   } catch (error) {
@@ -71017,19 +71112,25 @@ function glinCommand(root2) {
   const quotedScript = /^[a-zA-Z0-9_./-]+$/.test(script) ? script : `'${script.replaceAll("'", "'\\''")}'`;
   return `node ${quotedScript}`;
 }
+var CLAUDE_FILE_TOOLS = "Use the Read and Write tools for files. Use Bash only to invoke the glin script.";
+var CODEX_FILE_TOOLS = "Read files with chunked shell reads. Write them with apply_patch, or with the shell when apply_patch cannot express the write.";
 async function extractorInstructions(root2) {
   const wrapper = await readFile4(join9(SKILL_ROOT, "templates", "extractor.md"), "utf8");
   const [html2, pdf, summary] = await Promise.all(
     ["extract-html.md", "extract-pdf.md", "summary.md"].map((file) => readFile4(join9(SKILL_ROOT, "prompts", file), "utf8"))
   );
-  return wrapper.replaceAll("{{GLIN_COMMAND}}", () => glinCommand(root2)).replaceAll("{{EXTRACT_HTML}}", () => html2.trimEnd()).replaceAll("{{EXTRACT_PDF}}", () => pdf.trimEnd()).replaceAll("{{SUMMARY}}", () => summary.trimEnd());
+  const shared = wrapper.replaceAll("{{GLIN_COMMAND}}", () => glinCommand(root2)).replaceAll("{{EXTRACT_HTML}}", () => html2.trimEnd()).replaceAll("{{EXTRACT_PDF}}", () => pdf.trimEnd()).replaceAll("{{SUMMARY}}", () => summary.trimEnd());
+  return {
+    claude: shared.replaceAll("{{FILE_TOOLS}}", () => CLAUDE_FILE_TOOLS),
+    codex: shared.replaceAll("{{FILE_TOOLS}}", () => CODEX_FILE_TOOLS)
+  };
 }
 async function stampSupportFiles(root2) {
   await appendMissingLines(join9(root2, "CLAUDE.md"), ["@AGENTS.md"]);
   await appendMissingLines(join9(root2, ".gitignore"), [".claude/skills/", ".agents/skills/", ".glin/work/"]);
   const agentDir = join9(root2, ".claude", "agents");
   await mkdir4(agentDir, { recursive: true });
-  const instructions = await extractorInstructions(root2);
+  const { claude: claudeInstructions, codex: codexInstructions } = await extractorInstructions(root2);
   await writeFile4(join9(agentDir, "glin-extractor.md"), [
     "---",
     "name: glin-extractor",
@@ -71038,7 +71139,7 @@ async function stampSupportFiles(root2) {
     "tools: Read, Write, Bash",
     "---",
     "",
-    instructions
+    claudeInstructions
   ].join("\n"));
   const codexAgentDir = join9(root2, ".codex", "agents");
   await mkdir4(codexAgentDir, { recursive: true });
@@ -71047,7 +71148,7 @@ async function stampSupportFiles(root2) {
     'description = "Extract one archived HTML article or PDF faithfully into a glin source node."',
     'model = "gpt-6-luna"',
     'model_reasoning_effort = "high"',
-    `developer_instructions = ${JSON.stringify(instructions)}`,
+    `developer_instructions = ${JSON.stringify(codexInstructions)}`,
     ""
   ].join("\n"));
 }
@@ -71204,7 +71305,7 @@ title) goes to stderr.`
 
 // src/lib/reindex.ts
 import { existsSync as existsSync9 } from "node:fs";
-import { readdir as readdir2, readFile as readFile5, unlink, writeFile as writeFile5 } from "node:fs/promises";
+import { readdir as readdir3, readFile as readFile5, unlink, writeFile as writeFile5 } from "node:fs/promises";
 import { join as join10 } from "node:path";
 async function reindex(options = {}) {
   const root2 = requireBaseDir(options.baseDir);
@@ -71216,7 +71317,7 @@ async function reindex(options = {}) {
   return { written: result.written };
 }
 async function reindexDir(absDir, relDir, opts) {
-  const dirents = await readdir2(absDir, { withFileTypes: true });
+  const dirents = await readdir3(absDir, { withFileTypes: true });
   const written = [];
   const entries = [];
   if (opts.isRoot) {

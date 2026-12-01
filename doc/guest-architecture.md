@@ -102,7 +102,8 @@ output: sources/example.com/My Post Title.md
 
 When the title is not known from archive metadata or the user, pass a destination directory instead:
 `output: sources/example.com/` (the trailing slash is required).
-Finish derives a readable filename from the extracted body's H1, so raw input stays out of the main context.
+If that directory already contains a source whose frontmatter `raw` names this archive, finish reuses it.
+Otherwise finish derives a readable filename from the extracted body's H1, so raw input stays out of the main context.
 
 The extractor runs:
 
@@ -190,7 +191,7 @@ New:
 
 - `extract prepare <archive> <output>` — validates both paths (rules from today's extract tool:
   KB-relative, no `..`, `raw/` and `sources/…​.md` or a directory under `sources/` ending in `/`),
-  checks the archive (`meta.json` + `index.html` or `document.pdf`),
+  checks the archive (`meta.json` + `index.html` or `document.pdf`), including a usable source URL and fetched date,
   writes `.glin/work/<id>/job.json` and `input.html` (raw HTML, as today) or `input.txt` (unpdf text),
   and prints the JSON record shown under Usage.
 - `extract finish <workDir>` — reads `job.json`, `body.md`, `fields.json`;
@@ -198,12 +199,19 @@ New:
   builds frontmatter from `meta.json` + fields (today's `buildSourceFrontmatter` rules);
   adopts assets and rejects invalid image refs (today's `adoptSourceAssets` / `findInvalidSourceImageRefs`);
   writes `output`; removes the work dir on success; prints a JSON record with the final output path.
-  For a directory output, derive the filename from the H1: strip `/ \\ : * ? " < > |` and control characters,
-  collapse whitespace, trim, cap the basename at 200 UTF-8 bytes without splitting Unicode characters, then add `.md`.
-  Refuse an empty or unusable basename, a hidden name beginning with `.`, or the reserved names `index` and `log`;
-  these require an explicit source filename from the caller.
-  Refuse to overwrite an existing source unless its frontmatter `raw` identifies the same archive;
-  same-archive re-extraction overwrites as before. Exclusive creation prevents parallel title collisions from losing a source.
+  For a directory output, reuse a source already in that directory whose frontmatter `raw` names this archive,
+  so re-extraction replaces that file even when the H1 wording changes.
+  Otherwise derive the filename from the H1: replace `/ \\ : * ? " < > |` and control characters with a space,
+  collapse whitespace, trim trailing dots and spaces,
+  cap the basename at 200 UTF-8 bytes without splitting Unicode characters, then add `.md`.
+  Refuse an empty or unusable basename, a hidden name beginning with `.`, or the reserved names `index` and `log`.
+  The same hidden and reserved names are refused when passed as an explicit `.md` path;
+  pass an explicit source filename that is not hidden or reserved.
+  Refuse to overwrite an existing source unless its frontmatter `raw` identifies the same archive,
+  including a hand-made or older source that has no `raw`.
+  That ownership check runs before assets are adopted when the destination already exists, so that refusal leaves no new assets.
+  Same-archive re-extraction overwrites.
+  Exclusive creation prevents parallel title collisions from losing a source.
   On failure: non-zero exit, message on stderr, work dir kept for inspection.
 - `extract run <archive> <output> [--model]` — the Pi driver: `prepare`, then
   `pi --print --no-tools --no-session --no-context-files --no-skills --no-extensions --system-prompt <prompt> --model <m>`
@@ -259,8 +267,10 @@ New:
   (`Read`, `Write`, and `Bash` restricted to the glin script if the `tools` field supports patterns).
 - Codex: `name`, `description`, `model` (the current cheap model slug), `developer_instructions`.
   Sandbox and approval policy are inherited from the parent and can't be set per agent.
-- The prompts are adapted from today's tool-less versions: drop "you have no tools" phrasing in the wrapper,
-  and tell the extractor to read the input in full (chunked reads are allowed) and never summarise or truncate.
+- The shared prompts are content rules only.
+  `extract run`, the extractor wrapper, and the inline flow each supply their own I/O framing.
+  The wrapper includes a per-harness file-tools sentence.
+  The extractor reads the input in full (chunked reads are allowed) and never summarises or truncates.
 
 ### Skill text
 

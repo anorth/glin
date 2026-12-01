@@ -1,14 +1,14 @@
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { adoptSourceAssets, findInvalidSourceImageRefs } from "./assets.js";
 import { isConceptMarkdown } from "./concepts.js";
-import { requireBaseDir } from "./kb.js";
 import { parseFrontmatter } from "./frontmatter.js";
-import { extractPdfText } from "./pdf.js";
+import { requireBaseDir } from "./kb.js";
 import { SKILL_ROOT } from "./paths.js";
+import { extractPdfText } from "./pdf.js";
 
 /** Today's extract model. Not configurable beyond `extract run --model`. */
 export const DEFAULT_EXTRACT_MODEL = "openai/gpt-5.6-luna";
@@ -39,6 +39,8 @@ export type ExtractPrepared = {
   kind: "html" | "pdf";
   body: string;
   fields: string;
+  /** KB-relative archive. Omitted from `extract prepare` JSON. */
+  archive: string;
 };
 
 export type ExtractFinished = {
@@ -48,7 +50,7 @@ export type ExtractFinished = {
 };
 
 /** Validate caller paths and inspect the fetched archive without interpreting it. */
-export async function inspectExtractArchive(
+async function inspectExtractArchive(
   kbRoot: string,
   archive: string,
   output: string,
@@ -72,29 +74,37 @@ export async function inspectExtractArchive(
   if (!directoryOutput && !outputRel.endsWith(".md")) {
     throw new Error(`Output path must end in .md or /: ${outputRel}`);
   }
+  if (!directoryOutput) {
+    assertExplicitSourceName(outputRel);
+  }
   const archivePath = resolveWithinKb(kbRoot, archiveRel);
   const outputPath = resolveWithinKb(kbRoot, outputRel);
   if (!archivePath || !outputPath) {
     throw new Error("Extraction path escapes KB root.");
   }
   const metaPath = join(archivePath, "meta.json");
+  const meta = await readJsonFile(
+    metaPath,
+    `meta.json not found in ${archiveRel}`,
+    `meta.json in ${archiveRel} is not valid JSON.`,
+  );
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+    throw new Error(`meta.json in ${archiveRel} is not a JSON object.`);
+  }
+  requireArchiveMeta(meta as ArchiveMeta, archiveRel);
   const hasHtml = existsSync(join(archivePath, "index.html"));
   const hasPdf = existsSync(join(archivePath, "document.pdf"));
-  if (!existsSync(metaPath) || (!hasHtml && !hasPdf)) {
-    throw new Error(`Archive incomplete or missing (need meta.json + index.html or document.pdf): ${archiveRel}`);
-  }
-  const meta: unknown = JSON.parse(await readFile(metaPath, "utf8"));
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
-    throw new Error(`Invalid meta.json: ${archiveRel}`);
+  if (!hasHtml && !hasPdf) {
+    throw new Error(`Archive incomplete (need index.html or document.pdf): ${archiveRel}`);
   }
   return {
     kbRoot, archiveRel, outputRel, archivePath,
-    kind: hasHtml ? "html" : "pdf", meta,
+    kind: hasHtml ? "html" : "pdf", meta: meta as ArchiveMeta,
   };
 }
 
 /** Stage raw HTML or the PDF's text layer; content selection belongs to the agent. */
-export async function readExtractInput(archive: ExtractArchive): Promise<string> {
+async function readExtractInput(archive: ExtractArchive): Promise<string> {
   if (archive.kind === "html") {
     return readFile(join(archive.archivePath, "index.html"), "utf8");
   }
@@ -114,8 +124,7 @@ export async function prepareExtract(options: {
   const kbRoot = requireBaseDir(options.baseDir);
   const archive = await inspectExtractArchive(kbRoot, options.archive, options.output);
   const input = await readExtractInput(archive);
-  const archiveId = relative(kbRoot, archive.archivePath).replaceAll("\\", "/");
-  const hash = createHash("sha256").update(archiveId).digest("hex").slice(0, 16);
+  const hash = createHash("sha256").update(archive.archiveRel).digest("hex").slice(0, 16);
   const slug = basename(archive.archivePath).replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 40);
   const workDir = `.glin/work/${slug}-${hash}`;
   const workPath = join(kbRoot, workDir);
@@ -130,6 +139,7 @@ export async function prepareExtract(options: {
   return {
     workDir, input: inputPath, kind: archive.kind,
     body: `${workDir}/body.md`, fields: `${workDir}/fields.json`,
+    archive: archive.archiveRel,
   };
 }
 
@@ -146,17 +156,29 @@ export async function finishExtract(options: {
   if (!workPath || !/^\.glin\/work\/[^/]+$/.test(relative(kbRoot, workPath).replaceAll("\\", "/"))) {
     throw new Error(`Work directory must be a KB-relative .glin/work/<id> path: ${options.workDir}`);
   }
-  const job: unknown = JSON.parse(await readFile(join(workPath, "job.json"), "utf8"));
+  const workRel = relative(kbRoot, workPath).replaceAll("\\", "/");
+  const jobText = await readTextFile(
+    join(workPath, "job.json"),
+    `job.json not found in ${workRel}; prepare this archive again`,
+  );
+  const job = parseJsonText(jobText, `job.json in ${workRel} is not valid JSON.`);
   if (
     !job || typeof job !== "object" || !("archive" in job) || !("output" in job)
     || typeof job.archive !== "string" || typeof job.output !== "string"
   ) {
-    throw new Error("Invalid extraction job.json (need archive and output).");
+    throw new Error(`Invalid extraction job.json in ${workRel} (need archive and output).`);
   }
   const archive = await inspectExtractArchive(kbRoot, job.archive, job.output);
-  const body = await readFile(join(workPath, "body.md"), "utf8");
-  const fields = await readFile(join(workPath, "fields.json"), "utf8");
-  const result = await writeExtractedSource(archive, body, fields);
+  const body = await readTextFile(
+    join(workPath, "body.md"),
+    `body.md not found in ${workRel}; write it before finish`,
+  );
+  const fieldsText = await readTextFile(
+    join(workPath, "fields.json"),
+    `fields.json not found in ${workRel}; write it before finish`,
+  );
+  assertFieldsJson(fieldsText, `fields.json in ${workRel} is not valid JSON.`);
+  const result = await writeExtractedSource(archive, body, fieldsText);
   await rm(workPath, { recursive: true });
   return result;
 }
@@ -176,7 +198,6 @@ export async function runExtract(options: {
   // prepare already resolved the KB and printed any stale-stamp warning.
   const kbRoot = resolve(options.baseDir ?? process.cwd());
   try {
-    const job = JSON.parse(await readFile(join(kbRoot, prepared.workDir, "job.json"), "utf8")) as { archive: string };
     const input = await readFile(join(kbRoot, prepared.input), "utf8");
     const isPdf = prepared.kind === "pdf";
     const extractPrompt = await readFile(
@@ -188,15 +209,20 @@ export async function runExtract(options: {
       cwd: kbRoot,
       systemPrompt: extractPrompt,
       stdin: [
-        `<file name="${job.archive}/${isPdf ? "document.pdf.txt" : "index.html"}">`,
+        `<file name="${prepared.archive}/${isPdf ? "document.pdf.txt" : "index.html"}">`,
         input,
         "</file>",
         "",
-        `Extract the main content of this ${isPdf ? "PDF" : "HTML page"} into faithful markdown.\nReturn only the markdown body (no frontmatter). Start with an H1 title.`,
+        `Extract the main content of this ${isPdf ? "PDF" : "HTML page"} into faithful markdown.`,
+        "Return only the markdown body (no frontmatter, no preamble, no fences). Start with an H1 title.",
       ].join("\n"),
     })).trim();
     if (!body) {
       throw new Error("pi returned an empty extraction.");
+    }
+    if (!leadingH1Title(body)) {
+      const preview = body.length > 200 ? `${body.slice(0, 200)}…` : body;
+      throw new Error(`pi extraction has no leading H1. Model reply: ${preview}`);
     }
     await writeFile(join(kbRoot, prepared.body), body);
     const summaryPrompt = await readFile(join(SKILL_ROOT, "prompts", "summary.md"), "utf8");
@@ -204,7 +230,12 @@ export async function runExtract(options: {
       model,
       cwd: kbRoot,
       systemPrompt: summaryPrompt,
-      stdin: ["Extract navigation metadata for the following article:", "", body].join("\n"),
+      stdin: [
+        "Extract navigation metadata for the following article:",
+        "Reply with a single JSON object only — no markdown fences, no preamble, no commentary.",
+        "",
+        body,
+      ].join("\n"),
     });
     if (!fields.trim()) {
       throw new Error("pi returned an empty summary.");
@@ -213,8 +244,8 @@ export async function runExtract(options: {
     return await finishExtract({ workDir: prepared.workDir, baseDir: options.baseDir, warnStamp: false });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const sentence = message.endsWith(".") ? message : `${message}.`;
-    throw new Error(`${sentence} Work directory kept at ${prepared.workDir}.`);
+    // Own line: do not mend this onto a multi-line pi error.
+    throw new Error(`${message}\nWork directory kept at ${prepared.workDir}.`);
   }
 }
 
@@ -274,7 +305,7 @@ function piPrint(options: { model: string; systemPrompt: string; stdin: string; 
 }
 
 /** Build and write the source from body text and fields JSON. */
-export async function writeExtractedSource(
+async function writeExtractedSource(
   archive: ExtractArchive,
   body: string,
   fieldsText: string,
@@ -285,22 +316,15 @@ export async function writeExtractedSource(
     throw new Error("Extraction aborted: body must start with an ATX H1 title (# ...).");
   }
   const outputRel = archive.outputRel.endsWith("/")
-    ? `${archive.outputRel}${titleFilename(title)}.md`
+    ? await directoryOutputRel(archive, title)
     : archive.outputRel;
   const outputPath = resolve(archive.kbRoot, outputRel);
   const fields = parseSummaryPayload(fieldsText);
   if (!fields) {
     throw new Error("Invalid fields JSON (need non-empty description, author, publication).");
   }
-  const { meta } = archive;
-  const sourceUrl = resolveSourceUrl(meta);
-  if (!sourceUrl) {
-    throw new Error("meta.json missing usable sourceUrl / finalUrl / canonicalUrl.");
-  }
-  const fetched = fetchedDate(meta.fetched);
-  if (!fetched) {
-    throw new Error("meta.json missing usable fetched timestamp.");
-  }
+  const { sourceUrl, fetched } = requireArchiveMeta(archive.meta, archive.archiveRel);
+  await refuseForeignOutput(archive, outputPath, outputRel);
   const adoption = await adoptSourceAssets({
     markdown: bodyMarkdown,
     archivePath: archive.archivePath,
@@ -321,45 +345,92 @@ export async function writeExtractedSource(
     type: archive.kind === "pdf" ? "Paper" : "Article",
     archiveRel: archive.archiveRel,
     title,
-    author: optionalMetaString(meta.author) ?? fields.author,
-    publication: optionalMetaString(meta.publication) ?? fields.publication,
+    author: optionalMetaString(archive.meta.author) ?? fields.author,
+    publication: optionalMetaString(archive.meta.publication) ?? fields.publication,
     resource: sourceUrl,
     fetched,
     description: fields.description,
   });
-  await mkdir(dirname(outputPath), { recursive: true });
   const document = `${frontmatter}\n${adoption.markdown.trimStart()}`;
-  const temporaryPath = join(dirname(outputPath), `.glin-extract-${randomUUID()}.tmp`);
+  await mkdir(dirname(outputPath), { recursive: true });
   try {
-    await writeFile(temporaryPath, document, { encoding: "utf8", flag: "wx" });
-    try {
-      // Claim the destination atomically with a complete file, even when archives finish in parallel.
-      await link(temporaryPath, outputPath);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const { data } = parseFrontmatter(await readFile(outputPath, "utf8"));
-      const existingArchive = typeof data.raw === "string" && normalizeKbRelative(data.raw);
-      if (!existingArchive || resolveWithinKb(archive.kbRoot, existingArchive) !== archive.archivePath) {
-        throw new Error(`Output already exists for a different or unknown archive: ${outputRel}`);
-      }
-      await rename(temporaryPath, outputPath);
-    }
-  } finally {
-    await rm(temporaryPath, { force: true });
+    // Exclusive create. Hard links fail on exFAT and some network mounts.
+    await writeFile(outputPath, document, { encoding: "utf8", flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    await refuseForeignOutput(archive, outputPath, outputRel);
+    await writeFile(outputPath, document, { encoding: "utf8" });
   }
   return { output: outputRel, adopted: adoption.adopted, deduplicated: adoption.deduplicated };
 }
 
+/** Reuse an existing source for this archive; otherwise name the file from the H1. */
+async function directoryOutputRel(archive: ExtractArchive, title: string): Promise<string> {
+  const dirPath = resolve(archive.kbRoot, archive.outputRel);
+  const matches: string[] = [];
+  if (existsSync(dirPath)) {
+    for (const entry of await readdir(dirPath, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+      const { data } = parseFrontmatter(await readFile(join(dirPath, entry.name), "utf8"));
+      if (rawMatchesArchive(archive, data.raw)) matches.push(entry.name);
+    }
+  }
+  if (matches.length > 1) {
+    matches.sort();
+    throw new Error(
+      `Extraction aborted: several sources in ${archive.outputRel} already name this archive: ${matches.join(", ")}. Pass an explicit source path, or remove the extra file.`,
+    );
+  }
+  if (matches.length === 1) {
+    return `${archive.outputRel}${matches[0]}`;
+  }
+  return `${archive.outputRel}${titleFilename(title)}.md`;
+}
+
+/** Throws when the path exists and its frontmatter raw is not this archive. */
+async function refuseForeignOutput(archive: ExtractArchive, outputPath: string, outputRel: string): Promise<void> {
+  let existing: string;
+  try {
+    existing = await readFile(outputPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  const { data } = parseFrontmatter(existing);
+  if (!rawMatchesArchive(archive, data.raw)) {
+    throw new Error(`Output already exists for a different or unknown archive: ${outputRel}`);
+  }
+}
+
+function rawMatchesArchive(archive: ExtractArchive, raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  const existing = normalizeKbRelative(raw);
+  return !!existing && resolveWithinKb(archive.kbRoot, existing) === archive.archivePath;
+}
+
+function assertExplicitSourceName(outputRel: string): void {
+  const filename = basename(outputRel);
+  if (filename.startsWith(".") || !isConceptMarkdown(filename)) {
+    throw new Error(`Output path is a reserved or hidden filename: ${outputRel}`);
+  }
+}
+
 /** Keep a readable title, within a conservative UTF-8 filename length. */
 function titleFilename(title: string): string {
-  const chars = Array.from(title.replace(/[/\\:*?"<>|\p{Cc}]/gu, "").replace(/\s+/g, " ").trim());
+  const cleaned = title
+    .replace(/[/\\:*?"<>|\p{Cc}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.\s]+$/u, "")
+    .trim();
+  const chars = Array.from(cleaned);
   while (Buffer.byteLength(chars.join("")) > 200) chars.pop();
-  const name = chars.join("").trim();
+  const name = chars.join("").replace(/[.\s]+$/u, "").trim();
   if (!name || name === "." || name === "..") {
     throw new Error("Extraction aborted: H1 title has no usable filename characters.");
   }
   if (name.startsWith(".") || !isConceptMarkdown(`${name}.md`)) {
-    throw new Error("Extraction aborted: H1 resolves to a reserved or hidden filename; supply an explicit source filename.");
+    throw new Error("Extraction aborted: H1 resolves to a reserved or hidden filename; supply an explicit source filename that is not hidden or reserved.");
   }
   return name;
 }
@@ -402,6 +473,19 @@ function yamlScalar(value: string): string {
   return JSON.stringify(value);
 }
 
+/** Prefer canonicalUrl, then finalUrl, then sourceUrl. Usable URL and fetched date are required. */
+function requireArchiveMeta(meta: ArchiveMeta, archiveRel: string): { sourceUrl: string; fetched: string } {
+  const sourceUrl = resolveSourceUrl(meta);
+  if (!sourceUrl) {
+    throw new Error(`meta.json missing usable sourceUrl / finalUrl / canonicalUrl (${archiveRel}/meta.json).`);
+  }
+  const fetched = fetchedDate(meta.fetched);
+  if (!fetched) {
+    throw new Error(`meta.json missing usable fetched timestamp (${archiveRel}/meta.json).`);
+  }
+  return { sourceUrl, fetched };
+}
+
 /** Prefer canonicalUrl, then finalUrl, then sourceUrl. */
 function resolveSourceUrl(meta: ArchiveMeta): string | null {
   return (
@@ -427,7 +511,7 @@ function optionalMetaString(value: unknown): string | null {
 }
 
 /** First line of body must be an ATX H1; returns its title text. */
-export function leadingH1Title(markdown: string): string | null {
+function leadingH1Title(markdown: string): string | null {
   const match = markdown.trimStart().match(/^#[ \t]+(.+?)[ \t]*(?:\r?\n|$)/);
   if (!match) return null;
   const title = match[1].replace(/\s+#+\s*$/, "").trim();
@@ -482,6 +566,15 @@ function optionalInferredString(value: unknown): string | null {
   return trimmed;
 }
 
+/** Reject unparsable fields, including optional ```json fences. Schema checks happen later. */
+function assertFieldsJson(text: string, invalidMessage: string): void {
+  try {
+    JSON.parse(stripJsonFences(text.trim()));
+  } catch {
+    throw new Error(invalidMessage);
+  }
+}
+
 /** Strip optional ``` / ```json fences around model JSON. */
 function stripJsonFences(text: string): string {
   const fenced = text.match(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i);
@@ -497,17 +590,39 @@ function normalizeDescription(text: string): string {
     .trim();
 }
 
+async function readTextFile(path: string, missingMessage: string): Promise<string> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error(missingMessage);
+    throw error;
+  }
+}
+
+async function readJsonFile(path: string, missingMessage: string, invalidMessage: string): Promise<unknown> {
+  return parseJsonText(await readTextFile(path, missingMessage), invalidMessage);
+}
+
+function parseJsonText(text: string, invalidMessage: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(invalidMessage);
+  }
+}
+
 /** Normalize a caller path to a safe KB-relative form, or null if absolute/escaping. */
 function normalizeKbRelative(p: string): string | null {
   const trimmed = p.trim().replace(/\\/g, "/").replace(/\/+$/, "");
   if (!trimmed || isAbsolute(trimmed)) {
     return null;
   }
-  const segs = trimmed.split("/");
-  if (segs.includes("..") || segs.includes("")) {
+  // Drop "." segments so "raw/a/./b" is the same archive as "raw/a/b". Keep names like ".secret.md".
+  const segs = trimmed.split("/").filter((seg) => seg !== ".");
+  if (segs.length === 0 || segs.includes("..") || segs.includes("")) {
     return null;
   }
-  return trimmed;
+  return segs.join("/");
 }
 
 /** Resolve relPath under kbRoot; null if the result would escape the KB. */

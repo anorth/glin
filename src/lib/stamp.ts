@@ -86,15 +86,22 @@ function glinCommand(root: string): string {
   return `node ${quotedScript}`;
 }
 
-async function extractorInstructions(root: string): Promise<string> {
+const CLAUDE_FILE_TOOLS = "Use the Read and Write tools for files. Use Bash only to invoke the glin script.";
+const CODEX_FILE_TOOLS = "Read files with chunked shell reads. Write them with apply_patch, or with the shell when apply_patch cannot express the write.";
+
+async function extractorInstructions(root: string): Promise<{ claude: string; codex: string }> {
   const wrapper = await readFile(join(SKILL_ROOT, "templates", "extractor.md"), "utf8");
   const [html, pdf, summary] = await Promise.all(
     ["extract-html.md", "extract-pdf.md", "summary.md"].map((file) => readFile(join(SKILL_ROOT, "prompts", file), "utf8")),
   );
-  return wrapper.replaceAll("{{GLIN_COMMAND}}", () => glinCommand(root))
+  const shared = wrapper.replaceAll("{{GLIN_COMMAND}}", () => glinCommand(root))
     .replaceAll("{{EXTRACT_HTML}}", () => html.trimEnd())
     .replaceAll("{{EXTRACT_PDF}}", () => pdf.trimEnd())
     .replaceAll("{{SUMMARY}}", () => summary.trimEnd());
+  return {
+    claude: shared.replaceAll("{{FILE_TOOLS}}", () => CLAUDE_FILE_TOOLS),
+    codex: shared.replaceAll("{{FILE_TOOLS}}", () => CODEX_FILE_TOOLS),
+  };
 }
 
 async function stampSupportFiles(root: string): Promise<void> {
@@ -102,7 +109,7 @@ async function stampSupportFiles(root: string): Promise<void> {
   await appendMissingLines(join(root, ".gitignore"), [".claude/skills/", ".agents/skills/", ".glin/work/"]);
   const agentDir = join(root, ".claude", "agents");
   await mkdir(agentDir, { recursive: true });
-  const instructions = await extractorInstructions(root);
+  const { claude: claudeInstructions, codex: codexInstructions } = await extractorInstructions(root);
   await writeFile(join(agentDir, "glin-extractor.md"), [
     "---",
     "name: glin-extractor",
@@ -111,7 +118,7 @@ async function stampSupportFiles(root: string): Promise<void> {
     "tools: Read, Write, Bash",
     "---",
     "",
-    instructions,
+    claudeInstructions,
   ].join("\n"));
   const codexAgentDir = join(root, ".codex", "agents");
   await mkdir(codexAgentDir, { recursive: true });
@@ -121,7 +128,7 @@ async function stampSupportFiles(root: string): Promise<void> {
     'description = "Extract one archived HTML article or PDF faithfully into a glin source node."',
     'model = "gpt-6-luna"',
     'model_reasoning_effort = "high"',
-    `developer_instructions = ${JSON.stringify(instructions)}`,
+    `developer_instructions = ${JSON.stringify(codexInstructions)}`,
     "",
   ].join("\n"));
 }

@@ -1,0 +1,267 @@
+import { existsSync } from "node:fs";
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Command } from "commander";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BEGIN_GLIN, END_GLIN } from "../lib/kb.js";
+import { SKILL_ROOT } from "../lib/paths.js";
+import { registerExtractCommand } from "./extract.js";
+
+const ARCHIVE = "raw/example.com/blog-my-post";
+const OUTPUT = "sources/example.com/My Post.md";
+const HTML = "<html><body><h1>Hi</h1><p>Body</p></body></html>";
+let kbRoot: string;
+
+afterEach(async () => {
+  if (kbRoot) await rm(kbRoot, { recursive: true, force: true });
+});
+
+async function setup(options: { pdf?: boolean } = {}): Promise<void> {
+  kbRoot = await mkdtemp(join(tmpdir(), "glin-extract-cli-"));
+  const archivePath = join(kbRoot, ARCHIVE);
+  await mkdir(archivePath, { recursive: true });
+  await writeFile(join(archivePath, "meta.json"), JSON.stringify({
+    sourceUrl: "https://example.com/blog/my-post",
+    finalUrl: "https://example.com/blog/my-post/",
+    canonicalUrl: "https://example.com/canonical",
+    fetched: "2026-07-14T12:00:00.000Z",
+    title: "Meta Title | Example",
+  }));
+  await writeFile(join(archivePath, options.pdf ? "document.pdf" : "index.html"), options.pdf ? MINIMAL_PDF : HTML);
+}
+
+const PI_STUB = `#!/usr/bin/env node
+const fs = require("node:fs");
+const chunks = [];
+process.stdin.on("data", (chunk) => chunks.push(chunk));
+process.stdin.on("end", () => {
+  const stdin = Buffer.concat(chunks).toString("utf8");
+  const argv = process.argv.slice(2);
+  fs.appendFileSync(process.env.PI_STUB_LOG, JSON.stringify({ argv, stdin }) + "\\n");
+  if (process.env.PI_STUB_FAIL === "1") {
+    process.stderr.write("stub failed\\n");
+    process.exit(1);
+  }
+  const system = argv[argv.indexOf("--system-prompt") + 1] || "";
+  if (process.env.PI_STUB_BODY && !system.startsWith("You write navigation metadata")) {
+    process.stdout.write(process.env.PI_STUB_BODY);
+    return;
+  }
+  if (system.startsWith("You write navigation metadata")) {
+    const fields = { description: "A short navigation description.", author: null, publication: null };
+    const fence = String.fromCharCode(96, 96, 96);
+    process.stdout.write(fence + "json\\n" + JSON.stringify(fields) + "\\n" + fence + "\\n");
+    return;
+  }
+  process.stdout.write("# My Post\\n\\nParagraph.\\n");
+});
+`;
+
+const PI_FLAGS = [
+  "--print", "--no-tools", "--no-session", "--no-context-files", "--no-skills", "--no-extensions",
+];
+
+const BODY_CUE = "Return only the markdown body (no frontmatter, no preamble, no fences). Start with an H1 title.";
+const SUMMARY_CUE = "Reply with a single JSON object only — no markdown fences, no preamble, no commentary.";
+
+async function withPi(stub: string | null, fn: () => Promise<void>): Promise<void> {
+  const saved = {
+    PATH: process.env.PATH,
+    PI_STUB_LOG: process.env.PI_STUB_LOG,
+    PI_STUB_FAIL: process.env.PI_STUB_FAIL,
+    PI_STUB_BODY: process.env.PI_STUB_BODY,
+  };
+  const bin = await mkdtemp(join(tmpdir(), "glin-pi-"));
+  try {
+    if (stub) {
+      await writeFile(join(bin, "pi"), stub);
+      await chmod(join(bin, "pi"), 0o755);
+      process.env.PI_STUB_LOG = join(bin, "calls.log");
+    }
+    process.env.PATH = stub ? `${bin}:${saved.PATH}` : bin;
+    await fn();
+  } finally {
+    process.env.PATH = saved.PATH;
+    if (saved.PI_STUB_LOG === undefined) delete process.env.PI_STUB_LOG;
+    else process.env.PI_STUB_LOG = saved.PI_STUB_LOG;
+    if (saved.PI_STUB_FAIL === undefined) delete process.env.PI_STUB_FAIL;
+    else process.env.PI_STUB_FAIL = saved.PI_STUB_FAIL;
+    if (saved.PI_STUB_BODY === undefined) delete process.env.PI_STUB_BODY;
+    else process.env.PI_STUB_BODY = saved.PI_STUB_BODY;
+    await rm(bin, { recursive: true, force: true });
+  }
+}
+
+async function runExtractCli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const program = new Command();
+  program.exitOverride();
+  program.option("-b, --base-dir <dir>", "kb");
+  registerExtractCommand(program);
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const log = vi.spyOn(console, "log").mockImplementation((message) => { stdout.push(String(message)); });
+  const err = vi.spyOn(console, "error").mockImplementation((message) => { stderr.push(String(message)); });
+  const previous = process.exitCode;
+  process.exitCode = 0;
+  let code = 0;
+  try {
+    await program.parseAsync(["node", "glin", "-b", kbRoot, "extract", "run", ...args], { from: "node" });
+    code = process.exitCode ?? 0;
+  } finally {
+    log.mockRestore();
+    err.mockRestore();
+    process.exitCode = previous;
+  }
+  return { code, stdout: stdout.join("\n"), stderr: stderr.join("\n") };
+}
+
+async function stubCalls(): Promise<{ argv: string[]; stdin: string }[]> {
+  const text = await readFile(process.env.PI_STUB_LOG!, "utf8");
+  return text.trim().split("\n").map((line) => JSON.parse(line) as { argv: string[]; stdin: string });
+}
+
+describe("pi driver", () => {
+  it("html flags and source", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result).toMatchObject({ code: 0, stderr: "" });
+      expect(JSON.parse(result.stdout)).toMatchObject({ output: OUTPUT, adopted: [], deduplicated: [] });
+      const htmlPrompt = await readFile(join(SKILL_ROOT, "prompts", "extract-html.md"), "utf8");
+      const summaryPrompt = await readFile(join(SKILL_ROOT, "prompts", "summary.md"), "utf8");
+      const calls = await stubCalls();
+      expect(calls.map((call) => call.argv)).toEqual([
+        [...PI_FLAGS, "--system-prompt", htmlPrompt, "--append-system-prompt", "", "--model", "openai/gpt-5.6-luna"],
+        [...PI_FLAGS, "--system-prompt", summaryPrompt, "--append-system-prompt", "", "--model", "openai/gpt-5.6-luna"],
+      ]);
+      expect(calls[0].stdin).toBe([
+        `<file name="${ARCHIVE}/index.html">`,
+        HTML,
+        "</file>",
+        "",
+        "Extract the main content of this HTML page into faithful markdown.",
+        BODY_CUE,
+      ].join("\n"));
+      expect(calls[1].stdin).toBe([
+        "Extract navigation metadata for the following article:",
+        SUMMARY_CUE,
+        "",
+        "# My Post\n\nParagraph.",
+      ].join("\n"));
+      expect(calls[0].stdin).toContain(BODY_CUE);
+      expect(calls[1].stdin).toContain(SUMMARY_CUE);
+      const document = await readFile(join(kbRoot, OUTPUT), "utf8");
+      expect(document).toContain('title: "My Post"');
+      expect(document).toContain('description: "A short navigation description."');
+      expect(await readdir(join(kbRoot, ".glin", "work"))).toEqual([]);
+    });
+  });
+
+  it("pdf prompt", async () => {
+    await setup({ pdf: true });
+    await withPi(PI_STUB, async () => {
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result.code).toBe(0);
+      const pdfPrompt = await readFile(join(SKILL_ROOT, "prompts", "extract-pdf.md"), "utf8");
+      const calls = await stubCalls();
+      expect(calls[0].argv).toContain(pdfPrompt);
+      expect(calls[0].stdin.startsWith(`<file name="${ARCHIVE}/document.pdf.txt">\nHello\n</file>`)).toBe(true);
+      expect(calls[0].stdin).toContain(BODY_CUE);
+      expect(calls[0].stdin).toContain("Extract the main content of this PDF into faithful markdown.");
+      expect(await readFile(join(kbRoot, OUTPUT), "utf8")).toContain("type: Paper");
+    });
+  });
+
+  it("directory output and model", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      const result = await runExtractCli([ARCHIVE, "sources/example.com/", "--model", "custom/model"]);
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.stdout).output).toBe("sources/example.com/My Post.md");
+      const calls = await stubCalls();
+      expect(calls.every((call) => call.argv.at(-1) === "custom/model")).toBe(true);
+    });
+  });
+
+  it("missing pi", async () => {
+    await setup();
+    await withPi(null, async () => {
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
+      const [workId] = await readdir(join(kbRoot, ".glin", "work"));
+      expect(result.stderr).toBe(
+        `glin extract run: pi is not installed or not on PATH.\nWork directory kept at .glin/work/${workId}.`,
+      );
+    });
+  });
+
+  it("stale stamp warns once", async () => {
+    await setup();
+    await writeFile(join(kbRoot, "AGENTS.md"), `${BEGIN_GLIN}\n<!-- glin-version: 0.0.0 -->\n${END_GLIN}\n`);
+    await withPi(PI_STUB, async () => {
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result.code).toBe(0);
+      expect(result.stderr).toBe("glin: this KB was stamped by glin 0.0.0; run glin upgrade");
+    });
+  });
+
+  it("pi failure", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      process.env.PI_STUB_FAIL = "1";
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result.code).toBe(1);
+      const [workId] = await readdir(join(kbRoot, ".glin", "work"));
+      expect(result.stderr).toBe(
+        `glin extract run: pi exited 1: stub failed\nWork directory kept at .glin/work/${workId}.`,
+      );
+    });
+  });
+
+  it("rejects a body with no H1 before the summary call", async () => {
+    await setup();
+    const reply = `not markdown ${"x".repeat(250)}`;
+    await withPi(PI_STUB, async () => {
+      process.env.PI_STUB_BODY = reply;
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      const calls = await stubCalls();
+      expect(calls).toHaveLength(1);
+      expect(calls[0].stdin).toContain(BODY_CUE);
+      expect(result.stderr).toContain("pi extraction has no leading H1.");
+      expect(result.stderr).toContain(reply.slice(0, 200));
+      expect(result.stderr).not.toContain(reply.slice(0, 201));
+      const [workId] = await readdir(join(kbRoot, ".glin", "work"));
+      expect(result.stderr.endsWith(`\nWork directory kept at .glin/work/${workId}.`)).toBe(true);
+      expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
+      expect(existsSync(join(kbRoot, ".glin", "work", workId, "body.md"))).toBe(false);
+    });
+  });
+});
+
+/** Tiny one-page PDF whose text layer is "Hello". */
+const MINIMAL_PDF = new TextEncoder().encode(`%PDF-1.4
+1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj
+2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj
+3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R /Resources<< /Font<< /F1 5 0 R >> >> >>endobj
+4 0 obj<< /Length 44 >>stream
+BT /F1 24 Tf 100 100 Td (Hello) Tj ET
+endstream
+endobj
+5 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000266 00000 n 
+0000000361 00000 n 
+trailer<< /Size 6 /Root 1 0 R >>
+startxref
+441
+%%EOF`);

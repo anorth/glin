@@ -28,7 +28,13 @@ describe("stamping", () => {
     expect(agents).not.toContain("{{GLIN_");
     const extractor = await readFile(join(root, ".claude", "agents", "glin-extractor.md"), "utf8");
     expect(extractor).toContain("model: haiku");
+    expect(extractor).toContain("Use the Read and Write tools for files. Use Bash only to invoke the glin script.");
+    expect(extractor).not.toContain("{{FILE_TOOLS}}");
+    expect(extractor).not.toContain("you have no tools");
     expect(extractor.match(/^# glin extractor$/gm)).toHaveLength(1);
+    const codex = await readFile(join(root, ".codex", "agents", "glin-extractor.toml"), "utf8");
+    expect(codex).toContain("Read files with chunked shell reads. Write them with apply_patch, or with the shell when apply_patch cannot express the write.");
+    expect(codex).not.toContain("Use Bash only to invoke the glin script.");
     for (const prompt of ["extract-html.md", "extract-pdf.md", "summary.md"]) {
       expect(extractor).toContain((await readFile(join(SKILL_ROOT, "prompts", prompt), "utf8")).trimEnd());
     }

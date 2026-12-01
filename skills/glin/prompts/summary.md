@@ -1,7 +1,5 @@
 You write navigation metadata for a knowledge-base source node.
 
-You have no tools. Reply with a single JSON object only — no markdown fences, no preamble, no commentary.
-
 Schema:
 {
   "description": "<one or two sentences>",
