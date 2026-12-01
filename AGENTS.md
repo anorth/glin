@@ -1,7 +1,7 @@
 # AGENTS.md — glin (source repo)
 
-glin is a command-line tool for building local, LLM-curated knowledge bases.
-This repository is the *tool*; the knowledge bases it operates on are separate data repositories.
+glin is an agent skill and command-line tool for building local, LLM-curated knowledge bases.
+This repository is the *skill & tool*; the knowledge bases it operates on are separate data repositories.
 When you work here, you are building glin itself — not curating a knowledge base.
 
 # What glin is for
@@ -12,7 +12,7 @@ A knowledge base is a directory of plaintext files, with three major directories
 - **sources/** — faithful markdown extractions of raw, one per article/paper/episode (`type: Article` etc., near-immutable, cite-only).
 - **wiki/** — the fluid working knowledge space the LLM builds and reorganizes (`type: Wiki`).
 
-An LLM agent (in the user's harness) does the reading, writing, and reorganizing; a human rarely edits the files.
+An LLM agent (in the user's harness of choice) does the reading, writing, and reorganizing; a human rarely edits the files.
 Retrieval is structural — index files, frontmatter summaries, links, grep, search.
 The authoritative description of this model, the frontmatter schema, and the conventions lives in `skills/glin/`,
 installed into each knowledge base with `npx skills add`.
@@ -24,23 +24,22 @@ For further details of design and decisions, refer to the `doc/` directory.
 
 glin does not embed an agent loop.
 It provides the *mechanical* primitives an agent calls;
-the user's harness (Claude Code, Codex, or Pi) supplies the loop, and skills/prompts supply the judgment.
+the user's harness (e.g. Claude Code, Codex, or Pi) supplies the loop, and skills/prompts supply the judgment.
 The division is strict and load-bearing:
 
-- **glin (code) does the deterministic, mechanical work:** fetching, localizing images, regenerating indexes, maintaining caches, running search,
-  and `extract prepare` / `finish` (staged input, frontmatter, asset adoption, validation).
+- **code (`glin` binary) does the deterministic, mechanical work:** fetching, localizing images, regenerating indexes,
+   maintaining caches, running search, and `extract prepare` / `finish` (staged input, frontmatter, asset adoption, validation).
   `extract run` sequences that protocol around two tool-less `pi --print` calls and does not interpret the page.
 - **skills + the LLM do the judgment work:** the extractor's middle step (faithful body and fields),
   writing and organizing the wiki, deciding what connects to what.
 
-Concretely: **`glin fetch` downloads and archives a page faithfully — it does not extract, clean, or interpret content.
-** Do not add readability or boilerplate-removal heuristics to it.
+Concretely: `glin fetch` downloads and archives a page faithfully — it does not extract, clean, or interpret content.
+Do not add readability or boilerplate-removal heuristics to it.
 Fetching's only job is to land `raw/` on disk correctly — download the page and its images,
 rewrite image references to the local copies, and keep a truthful record of the original.
 The extractor's middle step (body and description fields) is an LLM skill;
 `glin extract finish` writes `sources/` after the mechanical half (frontmatter, asset adoption, validation).
 
-This repo also holds `skills/glin/`, the skill installed into a knowledge base with `npx skills add`.
 `glin init` creates the KB skeleton (`raw/`, `sources/`, `wiki/`, `assets/`), `index.md` when absent,
 and the glin-managed block inside `AGENTS.md`.
 It also writes a `CLAUDE.md` import of that file, `.gitignore` entries for the installed skill and `.glin/work/`,
@@ -48,7 +47,6 @@ and both extractor agent definitions.
 `glin upgrade` regenerates the managed block and both extractor definitions.
 It adds the `CLAUDE.md` import and those `.gitignore` entries only when they are missing.
 Human-owned sections of `AGENTS.md` are never overwritten.
-The installed skill is not updated (`npx skills update`).
 
 ## Repo layout
 
@@ -93,19 +91,9 @@ Before making significant changes or additions:
 Please ask me before adding any new dependencies to the project. Outline some of the options available or what I might want to consider in researching alternatives.
 
 ## Tests
-Please don't add new unit tests unless I ask for them.
-
 Before committing, run `npm run check-bundle` to check that the bundled CLI matches the source.
 
 - Don't attempt literate-style "it('should ...')" test names, use just a very brief description of the test.
-
-## Code review
-When asked to review code, don't output a high level overview of the code, just get directly to questions and potential issues.
-
-- Firstly, consider the change as a whole and its apparent goals. Is this the best way of achieving those goals? Could alternative approaches be simpler?
-- Pay close attention to dependencies, especially any newly introduced. Are imports between modules appropriate? Are new imports adding undesirable coupling? Is a clear dependency hierachy being violated?
-- Look out for inconsistencies in the new code, or with exising code. Inspect other files as necessary to understand style and patterns already in use. Raise a flag if code in different areas is doing similar things different ways.
-- Hunt for bugs, especially those that might arise from weak knowledge of external libraries and frameworks, or odd language features.
 
 # Behavioural Guidelines
 
@@ -273,16 +261,4 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 - Do not commit or push without clear authority from the active profile or the current user request.
 - If a required sync or push is blocked, stop and report the exact command and error.
 <!-- END BEADS INTEGRATION -->
-
-## Cursor Cloud specific instructions
-
-glin is a pure Node/TypeScript CLI — there are no long-running services. Standard commands live in `package.json` scripts (`build`, `dev`, `lint`, `test`, `typecheck`, `check-bundle`).
-
-Non-obvious caveats for this environment:
-
-- **Rebuild after editing `src/`.** The committed `glin` bin is `skills/glin/scripts/glin.mjs`.
-  Run `npm run build` (or `npm run dev` for watch) so the bundle matches the source.
-  `npm run check-bundle` fails if it does not.
-- **`fetch` needs a KB + internet.** `glin fetch <url>` requires outbound internet and a KB root with `raw/` (`glin init` creates one); it errors otherwise.
-  `glin read <url>` only needs internet and writes nothing to disk.
 
