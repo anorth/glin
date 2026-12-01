@@ -42,7 +42,7 @@ async function writeMiddle(job: ExtractPrepared, body = "# My Post\n\nParagraph.
   await writeFile(join(kbRoot, job.fields), JSON.stringify(fields));
 }
 
-function prepare(output = OUTPUT) {
+function prepare(output = "sources/example.com") {
   return prepareExtract({ archive: ARCHIVE, output, baseDir: kbRoot });
 }
 function finish(job: ExtractPrepared) {
@@ -83,18 +83,18 @@ describe("extraction protocol", () => {
     expect(await readFile(join(kbRoot, job.input), "utf8")).toBe("Hello");
     await writeMiddle(job, "# Hello Paper\n\nHello from the PDF.");
     await finish(job);
-    expect(await readFile(join(kbRoot, OUTPUT), "utf8")).toBe([
+    expect(await readFile(join(kbRoot, "sources/example.com/Hello Paper.md"), "utf8")).toBe([
       "---", "type: Paper", 'title: "Hello Paper"', 'resource: "https://example.com/canonical"',
       'fetched: "2026-07-14"', `raw: "${ARCHIVE}/"`, 'description: "A short navigation description."', "---", "",
       "# Hello Paper", "", "Hello from the PDF.",
     ].join("\n"));
   });
 
-  it.each(["sources/", "sources/example.com/"])("title filename: %s", async (directory) => {
+  it.each(["sources", "sources/", "sources/example.com", "sources/example.com/"])("title filename: %s", async (directory) => {
     await setup();
     const job = await prepare(directory);
     await writeMiddle(job, '# A / readable\\ title: with *unsafe? "characters" <and> | spaces\t here\n\nBody.');
-    const output = `${directory}A readable title with unsafe characters and spaces here.md`;
+    const output = `${directory.replace(/\/$/, "")}/A readable title with unsafe characters and spaces here.md`;
     expect((await finish(job)).output).toBe(output);
     expect(existsSync(join(kbRoot, output))).toBe(true);
     const again = await prepare(directory);
@@ -110,17 +110,37 @@ describe("extraction protocol", () => {
     expect((await finish(job)).output).toBe(`sources/${"📚".repeat(50)}.md`);
   });
 
-  it.each(["sources/", OUTPUT])("output collision: %s", async (output) => {
+  it.each(['---\nraw: "raw/other/archive/"\n---\n# Existing', "# Hand-made"])("occupied title: %s", async (existing) => {
     await setup();
-    await mkdir(join(kbRoot, "sources", "example.com"), { recursive: true });
-    const existing = '---\nraw: "raw/other/archive/"\n---\n# Existing source';
-    const resolvedOutput = output.endsWith("/") ? "sources/My Post.md" : output;
-    await writeFile(join(kbRoot, resolvedOutput), existing);
-    const job = await prepare(output);
+    await mkdir(join(kbRoot, "sources"), { recursive: true });
+    await writeFile(join(kbRoot, "sources/My Post.md"), existing);
+    await writeFile(join(kbRoot, "sources/My Post 2.md"), existing);
+    const job = await prepare("sources");
     await writeMiddle(job);
-    await expect(finish(job)).rejects.toThrow(/different or unknown archive/);
-    expect(await readFile(join(kbRoot, resolvedOutput), "utf8")).toBe(existing);
-    expect(existsSync(join(kbRoot, job.workDir))).toBe(true);
+    expect((await finish(job)).output).toBe("sources/My Post 3.md");
+    expect(await readFile(join(kbRoot, "sources/My Post.md"), "utf8")).toBe(existing);
+    expect(await readFile(join(kbRoot, "sources/My Post 2.md"), "utf8")).toBe(existing);
+  });
+
+  it("same title across archives", async () => {
+    await setup();
+    const other = "raw/example.com/other-post";
+    await mkdir(join(kbRoot, other), { recursive: true });
+    await writeFile(join(kbRoot, other, "meta.json"), await readFile(join(kbRoot, ARCHIVE, "meta.json")));
+    await writeFile(join(kbRoot, other, "index.html"), HTML);
+    const first = await prepare("sources");
+    await writeMiddle(first);
+    expect((await finish(first)).output).toBe("sources/My Post.md");
+    const second = await prepareExtract({ archive: other, output: "sources", baseDir: kbRoot });
+    await writeMiddle(second);
+    expect((await finish(second)).output).toBe("sources/My Post 2.md");
+    const otherSource = await readFile(join(kbRoot, "sources/My Post 2.md"), "utf8");
+    expect(otherSource).toContain(`raw: "${other}/"`);
+    const again = await prepare("sources");
+    await writeMiddle(again, "# My Post\n\nUpdated.");
+    expect((await finish(again)).output).toBe("sources/My Post.md");
+    expect(await readFile(join(kbRoot, "sources/My Post.md"), "utf8")).toContain("Updated.");
+    expect(await readFile(join(kbRoot, "sources/My Post 2.md"), "utf8")).toBe(otherSource);
   });
 
   it("parallel title collision", async () => {
@@ -133,10 +153,11 @@ describe("extraction protocol", () => {
     const second = await prepareExtract({ archive: other, output: "sources/", baseDir: kbRoot });
     await writeMiddle(first);
     await writeMiddle(second);
-    const results = await Promise.allSettled([finish(first), finish(second)]);
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    const failed = results.find((result) => result.status === "rejected");
-    expect(failed?.reason.message).toMatch(/different or unknown archive/);
+    const results = await Promise.all([finish(first), finish(second)]);
+    expect(results.map((result) => result.output).sort()).toEqual(["sources/My Post 2.md", "sources/My Post.md"]);
+    const documents = await Promise.all(results.map((result) => readFile(join(kbRoot, result.output), "utf8")));
+    expect(documents.filter((document) => document.includes(`raw: "${ARCHIVE}/"`))).toHaveLength(1);
+    expect(documents.filter((document) => document.includes(`raw: "${other}/"`))).toHaveLength(1);
   });
 
   it.each([' /\\:*?"<>|', "index", "log", ".NET internals"])("unusable title filename: %s", async (title) => {
@@ -152,7 +173,7 @@ describe("extraction protocol", () => {
     const first = await prepare();
     await writeMiddle(first);
     await finish(first);
-    const second = await prepareExtract({ archive: "raw/example.com/./blog-my-post", output: OUTPUT, baseDir: kbRoot });
+    const second = await prepareExtract({ archive: "raw/example.com/./blog-my-post", output: "sources/example.com", baseDir: kbRoot });
     expect(second.workDir).toBe(first.workDir);
     await writeMiddle(second, "# My Post\n\nUpdated.");
     await finish(second);
@@ -193,7 +214,7 @@ describe("extraction protocol", () => {
   it.each([
     ["../raw/post", OUTPUT], ["/raw/post", OUTPUT], ["wiki/post", OUTPUT],
     [ARCHIVE, "sources/../outside.md"], [ARCHIVE, "/sources/post.md"],
-    [ARCHIVE, "wiki/post.md"], [ARCHIVE, "sources/post.txt"],
+    [ARCHIVE, "wiki/post"], [ARCHIVE, OUTPUT],
   ])("invalid paths: %s %s", async (archive, output) => {
     await setup();
     await expect(prepareExtract({ archive, output, baseDir: kbRoot })).rejects.toThrow(/path/i);
@@ -204,12 +225,12 @@ describe("extraction protocol", () => {
     await setup();
     const job = await prepare();
     await writeMiddle(job);
-    const second = await prepare("sources/Retitled.md");
+    const second = await prepare("sources/elsewhere");
     expect(second.workDir).toBe(job.workDir);
     expect(existsSync(join(kbRoot, job.body))).toBe(false);
     expect(existsSync(join(kbRoot, job.fields))).toBe(false);
     expect(JSON.parse(await readFile(join(kbRoot, job.workDir, "job.json"), "utf8"))).toEqual({
-      archive: ARCHIVE, output: "sources/Retitled.md",
+      archive: ARCHIVE, output: "sources/elsewhere/",
     });
   });
 
@@ -250,10 +271,10 @@ describe("extraction protocol", () => {
   });
 
   it.each(["sources/index.md", "sources/log.md", "sources/example.com/.secret.md"])(
-    "rejects reserved explicit output %s",
+    "rejects .md output %s",
     async (output) => {
       await setup();
-      await expect(prepare(output)).rejects.toThrow(/reserved or hidden filename/);
+      await expect(prepare(output)).rejects.toThrow(/directory under sources\/, not a \.md file/);
       expect(existsSync(join(kbRoot, ".glin"))).toBe(false);
     },
   );
@@ -265,19 +286,6 @@ describe("extraction protocol", () => {
     await writeFile(join(kbRoot, job.body), "# My Post\n\nBody.");
     await writeFile(join(kbRoot, job.fields), "{");
     await expect(finish(job)).rejects.toThrow(`fields.json in ${job.workDir} is not valid JSON.`);
-  });
-
-  it("refuses a foreign source before adopting assets", async () => {
-    await setup();
-    await mkdir(join(kbRoot, "sources", "example.com"), { recursive: true });
-    const existing = "---\n# Hand-made\n\nNo raw field.";
-    await writeFile(join(kbRoot, OUTPUT), existing);
-    const job = await prepare();
-    await writeMiddle(job, "# My Post\n\n![chart](images/chart.png)\n\nParagraph.");
-    await expect(finish(job)).rejects.toThrow(/different or unknown archive/);
-    expect(await readFile(join(kbRoot, OUTPUT), "utf8")).toBe(existing);
-    expect(existsSync(join(kbRoot, "assets", `${PNG_HASH}.png`))).toBe(false);
-    expect(existsSync(join(kbRoot, job.workDir))).toBe(true);
   });
 
   it("prepare rejects broken meta before staging", async () => {

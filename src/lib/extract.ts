@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { adoptSourceAssets, findInvalidSourceImageRefs } from "./assets.js";
 import { isConceptMarkdown } from "./concepts.js";
 import { parseFrontmatter } from "./frontmatter.js";
@@ -63,16 +63,12 @@ async function inspectExtractArchive(
   if (!normalizedOutput) {
     throw new Error(`Invalid output path (must be KB-relative, no ..): ${output}`);
   }
-  const directoryOutput = /[/\\]$/.test(output.trim());
-  const outputRel = normalizedOutput + (directoryOutput ? "/" : "");
-  if (!outputRel.startsWith("sources/")) {
-    throw new Error(`Output path must be under sources/: ${outputRel}`);
+  const outputRel = `${normalizedOutput}/`;
+  if (normalizedOutput !== "sources" && !normalizedOutput.startsWith("sources/")) {
+    throw new Error(`Output path must be under sources/: ${normalizedOutput}`);
   }
-  if (!directoryOutput && !outputRel.endsWith(".md")) {
-    throw new Error(`Output path must end in .md or /: ${outputRel}`);
-  }
-  if (!directoryOutput) {
-    assertExplicitSourceName(outputRel);
+  if (/\.md$/i.test(normalizedOutput)) {
+    throw new Error(`Output path must be a directory under sources/, not a .md file: ${normalizedOutput}`);
   }
   const archivePath = resolveWithinKb(kbRoot, archiveRel);
   const outputPath = resolveWithinKb(kbRoot, outputRel);
@@ -320,16 +316,12 @@ async function writeExtractedSource(
   if (!title) {
     throw new Error("Extraction aborted: body must start with an ATX H1 title (# ...).");
   }
-  const outputRel = archive.outputRel.endsWith("/")
-    ? await directoryOutputRel(archive, title)
-    : archive.outputRel;
-  const outputPath = resolve(archive.kbRoot, outputRel);
+  const initialOutputRel = await directoryOutputRel(archive, title);
   const fields = parseSummaryPayload(fieldsText);
   if (!fields) {
     throw new Error("Invalid fields JSON (need non-empty description, author, publication).");
   }
   const { sourceUrl, fetched } = requireArchiveMeta(archive.meta, archive.archiveRel);
-  await refuseForeignOutput(archive, outputPath, outputRel);
   const adoption = await adoptSourceAssets({
     markdown: bodyMarkdown,
     archivePath: archive.archivePath,
@@ -357,16 +349,22 @@ async function writeExtractedSource(
     description: fields.description,
   });
   const document = `${frontmatter}\n${adoption.markdown.trimStart()}`;
-  await mkdir(dirname(outputPath), { recursive: true });
-  try {
-    // Exclusive create. Hard links fail on exFAT and some network mounts.
-    await writeFile(outputPath, document, { encoding: "utf8", flag: "wx" });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    await refuseForeignOutput(archive, outputPath, outputRel);
-    await writeFile(outputPath, document, { encoding: "utf8" });
+  await mkdir(resolve(archive.kbRoot, archive.outputRel), { recursive: true });
+  for (let suffix = 1; ; suffix++) {
+    const outputRel = suffix === 1
+      ? initialOutputRel
+      : `${initialOutputRel.slice(0, -3)} ${suffix}.md`;
+    const outputPath = resolve(archive.kbRoot, outputRel);
+    try {
+      // Exclusive create prevents parallel extractions from losing a source.
+      await writeFile(outputPath, document, { encoding: "utf8", flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (!await sourceMatchesArchive(archive, outputPath)) continue;
+      await writeFile(outputPath, document, { encoding: "utf8" });
+    }
+    return { output: outputRel, adopted: adoption.adopted, deduplicated: adoption.deduplicated };
   }
-  return { output: outputRel, adopted: adoption.adopted, deduplicated: adoption.deduplicated };
 }
 
 /** Reuse an existing source for this archive; otherwise name the file from the H1. */
@@ -383,7 +381,7 @@ async function directoryOutputRel(archive: ExtractArchive, title: string): Promi
   if (matches.length > 1) {
     matches.sort();
     throw new Error(
-      `Extraction aborted: several sources in ${archive.outputRel} already name this archive: ${matches.join(", ")}. Pass an explicit source path, or remove the extra file.`,
+      `Extraction aborted: several sources in ${archive.outputRel} already name this archive: ${matches.join(", ")}. Remove the extra source file before re-extracting.`,
     );
   }
   if (matches.length === 1) {
@@ -392,32 +390,23 @@ async function directoryOutputRel(archive: ExtractArchive, title: string): Promi
   return `${archive.outputRel}${titleFilename(title)}.md`;
 }
 
-/** Throws when the path exists and its frontmatter raw is not this archive. */
-async function refuseForeignOutput(archive: ExtractArchive, outputPath: string, outputRel: string): Promise<void> {
+/** Only a source belonging to this archive may be replaced. */
+async function sourceMatchesArchive(archive: ExtractArchive, outputPath: string): Promise<boolean> {
   let existing: string;
   try {
     existing = await readFile(outputPath, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
   const { data } = parseFrontmatter(existing);
-  if (!rawMatchesArchive(archive, data.raw)) {
-    throw new Error(`Output already exists for a different or unknown archive: ${outputRel}`);
-  }
+  return rawMatchesArchive(archive, data.raw);
 }
 
 function rawMatchesArchive(archive: ExtractArchive, raw: unknown): boolean {
   if (typeof raw !== "string") return false;
   const existing = normalizeKbRelative(raw);
   return !!existing && resolveWithinKb(archive.kbRoot, existing) === archive.archivePath;
-}
-
-function assertExplicitSourceName(outputRel: string): void {
-  const filename = basename(outputRel);
-  if (filename.startsWith(".") || !isConceptMarkdown(filename)) {
-    throw new Error(`Output path is a reserved or hidden filename: ${outputRel}`);
-  }
 }
 
 /** Keep a readable title, within a conservative UTF-8 filename length. */
@@ -435,7 +424,7 @@ function titleFilename(title: string): string {
     throw new Error("Extraction aborted: H1 title has no usable filename characters.");
   }
   if (name.startsWith(".") || !isConceptMarkdown(`${name}.md`)) {
-    throw new Error("Extraction aborted: H1 resolves to a reserved or hidden filename; supply an explicit source filename that is not hidden or reserved.");
+    throw new Error("Extraction aborted: H1 resolves to a reserved or hidden filename.");
   }
   return name;
 }

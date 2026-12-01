@@ -9,13 +9,10 @@ Here, `glin` means `node <skill-dir>/scripts/glin.mjs` as described in [SKILL.md
 
 ## Choose the extraction flow
 
-Choose the output path using the article title and the KB's organization conventions.
-Use a title-based filename with minimal punctuation, rather than a URL slug.
-Use a full output path when the title is known from `meta.json`'s `title`, or supplied by the user.
-Otherwise pass the destination directory with a trailing slash, such as `sources/example.com/`.
-If that directory already has a source whose frontmatter `raw` names this archive, finish reuses it even when the H1 changed.
-Otherwise finish derives the filename from the extracted H1 title.
-Do not read raw input in the main context to choose a filename.
+Choose a destination directory under `sources/` using the KB's organization conventions, such as `sources/example.com`.
+A trailing slash is optional; `.md` output paths are rejected.
+Finish reuses a source there whose frontmatter `raw` names this archive, even when the H1 changed.
+Otherwise finish derives the filename from the extracted H1 title and adds a numeric suffix if the name is occupied.
 Both paths must be KB-relative, with no `..` segments.
 
 ## Model choice
@@ -34,12 +31,12 @@ Send a short message pointing at the static instructions, substituting the actua
 ```text
 Follow .agents/skills/glin/extractor.md.
 archive: raw/example.com/my-post
-output: sources/example.com/My Post.md
+output: sources/example.com
 ```
 
 Dispatch up to four distinct archives in parallel, wait for their one-line results, then dispatch the next batch.
 Do not prepare the same archive concurrently.
-Ensure different archives have distinct explicit output filenames before dispatch; directory outputs may be shared.
+Different archives may share a destination directory.
 The subagent needs workspace reads and writes and shell access to the glin script, but no network access.
 It handles prepare, all raw reads, body and metadata writing, and finish in its own context.
 
@@ -48,7 +45,7 @@ It handles prepare, all raw reads, body and metadata writing, and finish in its 
 If the harness has no subagents, use its non-interactive command with its cheapest model, following the model rule above:
 
 ```sh
-glin extract run raw/example.com/my-post "sources/example.com/My Post.md" --cli '<headless harness command with its model>'
+glin extract run raw/example.com/my-post sources/example.com --cli '<headless harness command with its model>'
 ```
 
 Run once per archive, waiting for it to finish before the next.
@@ -64,8 +61,7 @@ Do not extract inline in the main agent.
 
 Collect `ok <output>` or `failed <archive>: <reason>`, using the final `output` path printed by finish.
 Do not read raw input or resulting sources in the main agent.
-Finish refuses collisions with sources belonging to another archive, including when titles resolve to the same filename.
-On a title collision, retry that archive with an explicit output path (prepare again).
+Finish preserves sources from other archives, adding numeric suffixes such as `My Post 2.md` for occupied names.
 Re-extraction of the same archive overwrites the source; do not ask for confirmation.
 Do not hand-edit sources; re-extract to change them.
 Report the one-line results, including failures, and run `glin index` after all archives.

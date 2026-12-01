@@ -11,7 +11,7 @@ If none is obvious, ask the user which provider/id to use.
 Suggest recording the choice in the human-owned part of the KB's `AGENTS.md`, for example an "Extraction model" line.
 
 ```sh
-glin extract run raw/example.com/my-post "sources/example.com/My Post.md" --model provider/id
+glin extract run raw/example.com/my-post sources/example.com --model provider/id
 ```
 
 Without `--model`, Pi uses its own default.

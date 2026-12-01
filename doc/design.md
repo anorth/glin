@@ -403,20 +403,25 @@ and the installed skill, and never touches human-owned content.
   recovery is to fix access and rerun `glin upgrade`.
   If the skill can't be updated (no `npx`, offline, not installed with `npx skills`), it warns and still restamps.
   Pi-era KBs are migrated by hand.
-- **`extract prepare <archive> <output>`** validates the paths and the archive, including `meta.json`,
+- **`extract prepare <archive> <directory>`** validates the paths and the archive, including `meta.json`,
   so a broken archive fails before any model call.
   It stages the input (raw HTML, or unpdf text for a PDF) in a work directory under `.glin/work/`.
   A repeat prepare resets that archive's job.
 - **`extract finish <workDir>`** turns body and fields into a source node:
   frontmatter from `meta.json` plus fields, eager asset adoption (§4.8), image-reference validation.
-  - `output` may be an explicit `.md` path, or a directory under `sources/` when the title isn't known.
-    For a directory, finish reuses an existing source there that came from the same archive;
-    otherwise it names the file from the body's H1.
+  - The destination is always a directory under `sources/`, with a trailing slash optional.
+    Explicit `.md` output paths are rejected by prepare and run.
+    Finish reuses an existing source there that came from the same archive;
+    otherwise it names the file from the body's H1, replacing unsafe characters with spaces,
+    collapsing whitespace, trimming trailing dots/spaces, capping the stem at 200 UTF-8 bytes,
+    and refusing hidden or reserved names.
   - Finish never overwrites a source from a different archive, nor one with no `raw` (hand-made or older).
     Same-archive re-extraction overwrites.
-    New files are created exclusively, so parallel extractions with the same title can't lose a source.
+    Occupied names gain numeric suffixes (`My Title 2.md`, `My Title 3.md`, …).
+    New files are created exclusively, retrying the next suffix on a collision,
+    so parallel extractions with the same title can't lose a source.
   - On failure, the work directory is kept for inspection.
-- **`extract run <archive> <output> [--cli '<command>'] [--model provider/id]`** is the harness CLI driver.
+- **`extract run <archive> <directory> [--cli '<command>'] [--model provider/id]`** is the harness CLI driver.
   It runs prepare, two harness calls (body, then fields), and finish.
   Custom commands run via the shell from the KB root and receive the system prompt, a blank line,
   then the existing framing/cues and input on stdin; only the reply belongs on stdout.

@@ -9,6 +9,7 @@ import { SKILL_ROOT } from "../lib/paths.js";
 import { registerExtractCommand } from "./extract.js";
 
 const ARCHIVE = "raw/example.com/blog-my-post";
+const DIRECTORY = "sources/example.com";
 const OUTPUT = "sources/example.com/My Post.md";
 const HTML = "<html><body><h1>Hi</h1><p>Body</p></body></html>";
 let kbRoot: string;
@@ -126,10 +127,21 @@ async function stubCalls(): Promise<{ argv: string[]; stdin: string }[]> {
 }
 
 describe("pi driver", () => {
-  it("html flags and source", async () => {
+  it("rejects .md output", async () => {
     await setup();
     await withPi(PI_STUB, async () => {
       const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("directory under sources/, not a .md file");
+      expect(existsSync(process.env.PI_STUB_LOG!)).toBe(false);
+      expect(existsSync(join(kbRoot, ".glin"))).toBe(false);
+    });
+  });
+
+  it("html flags and source", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      const result = await runExtractCli([ARCHIVE, DIRECTORY]);
       expect(result).toMatchObject({ code: 0, stderr: "" });
       expect(JSON.parse(result.stdout)).toMatchObject({ output: OUTPUT, adopted: [], deduplicated: [] });
       const htmlPrompt = await readFile(join(SKILL_ROOT, "prompts", "extract-html.md"), "utf8");
@@ -165,7 +177,7 @@ describe("pi driver", () => {
   it("pdf prompt", async () => {
     await setup({ pdf: true });
     await withPi(PI_STUB, async () => {
-      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      const result = await runExtractCli([ARCHIVE, DIRECTORY]);
       expect(result.code).toBe(0);
       const pdfPrompt = await readFile(join(SKILL_ROOT, "prompts", "extract-pdf.md"), "utf8");
       const calls = await stubCalls();
@@ -191,7 +203,7 @@ describe("pi driver", () => {
   it("missing pi", async () => {
     await setup();
     await withPi(null, async () => {
-      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      const result = await runExtractCli([ARCHIVE, DIRECTORY]);
       expect(result.code).toBe(1);
       expect(result.stdout).toBe("");
       expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
@@ -206,7 +218,7 @@ describe("pi driver", () => {
     await setup();
     await writeFile(join(kbRoot, "AGENTS.md"), `${BEGIN_GLIN}\n<!-- glin-version: 0.0.0 -->\n${END_GLIN}\n`);
     await withPi(PI_STUB, async () => {
-      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      const result = await runExtractCli([ARCHIVE, DIRECTORY]);
       expect(result.code).toBe(0);
       expect(result.stderr).toBe("glin: this KB was stamped by glin 0.0.0; run glin upgrade");
     });
@@ -216,7 +228,7 @@ describe("pi driver", () => {
     await setup();
     await withPi(PI_STUB, async () => {
       process.env.PI_STUB_FAIL = "1";
-      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      const result = await runExtractCli([ARCHIVE, DIRECTORY]);
       expect(result.code).toBe(1);
       const [workId] = await readdir(join(kbRoot, ".glin", "work"));
       expect(result.stderr).toBe(
@@ -230,7 +242,7 @@ describe("pi driver", () => {
     const reply = `not markdown ${"x".repeat(250)}`;
     await withPi(PI_STUB, async () => {
       process.env.PI_STUB_BODY = reply;
-      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      const result = await runExtractCli([ARCHIVE, DIRECTORY]);
       expect(result.code).toBe(1);
       expect(result.stdout).toBe("");
       const calls = await stubCalls();
@@ -252,7 +264,7 @@ describe("custom CLI driver", () => {
     await setup();
     await withPi(PI_STUB, async () => {
       // The stub is on PATH; quoting and arguments must survive shell dispatch.
-      const result = await runExtractCli([ARCHIVE, OUTPUT, "--cli", "pi 'argument with spaces'"]);
+      const result = await runExtractCli([ARCHIVE, DIRECTORY, "--cli", "pi 'argument with spaces'"]);
       expect(result).toMatchObject({ code: 0, stderr: "" });
       const calls = await stubCalls();
       expect(calls).toHaveLength(2);
@@ -275,7 +287,7 @@ describe("custom CLI driver", () => {
     await setup();
     await withPi(PI_STUB, async () => {
       process.env.PI_STUB_BODY = "no title";
-      const result = await runExtractCli([ARCHIVE, OUTPUT, "--cli", "pi"]);
+      const result = await runExtractCli([ARCHIVE, DIRECTORY, "--cli", "pi"]);
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("CLI extraction has no leading H1");
       expect(result.stderr).toContain("Work directory kept");
@@ -287,7 +299,7 @@ describe("custom CLI driver", () => {
     await setup();
     await withPi(PI_STUB, async () => {
       process.env.PI_STUB_FAIL = "1";
-      const result = await runExtractCli([ARCHIVE, OUTPUT, "--cli", "pi"]);
+      const result = await runExtractCli([ARCHIVE, DIRECTORY, "--cli", "pi"]);
       expect(result.code).toBe(1);
       expect(result.stderr).toContain("CLI exited 1: stub failed");
       expect(result.stderr).toContain("Work directory kept");
@@ -296,7 +308,7 @@ describe("custom CLI driver", () => {
 
   it.each([["--cli", "pi", "--model", "custom/model"], ["--cli", " "]])("invalid options %j", async (...args) => {
     await setup();
-    const result = await runExtractCli([ARCHIVE, OUTPUT, ...args]);
+    const result = await runExtractCli([ARCHIVE, DIRECTORY, ...args]);
     expect(result.code).toBe(1);
     expect(result.stderr).toMatch(/--model applies only|--cli must not be empty/);
     expect(existsSync(join(kbRoot, ".glin"))).toBe(false);

@@ -56964,7 +56964,7 @@ import { spawn } from "node:child_process";
 import { createHash as createHash3 } from "node:crypto";
 import { existsSync as existsSync6 } from "node:fs";
 import { mkdir as mkdir2, readFile as readFile3, readdir as readdir2, rm, writeFile as writeFile2 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname2, isAbsolute as isAbsolute2, join as join8, relative as relative2, resolve as resolve3 } from "node:path";
+import { basename as basename2, isAbsolute as isAbsolute2, join as join8, relative as relative2, resolve as resolve3 } from "node:path";
 
 // src/lib/assets.ts
 import { existsSync as existsSync2 } from "node:fs";
@@ -68142,9 +68142,9 @@ var VFile = class {
    * @returns {undefined}
    *   Nothing.
    */
-  set dirname(dirname4) {
+  set dirname(dirname3) {
     assertPath(this.basename, "dirname");
-    this.path = default2.join(dirname4 || "", this.basename);
+    this.path = default2.join(dirname3 || "", this.basename);
   }
   /**
    * Get the extname (including dot) (example: `'.js'`).
@@ -69680,16 +69680,12 @@ async function inspectExtractArchive(kbRoot, archive, output) {
   if (!normalizedOutput) {
     throw new Error(`Invalid output path (must be KB-relative, no ..): ${output}`);
   }
-  const directoryOutput = /[/\\]$/.test(output.trim());
-  const outputRel = normalizedOutput + (directoryOutput ? "/" : "");
-  if (!outputRel.startsWith("sources/")) {
-    throw new Error(`Output path must be under sources/: ${outputRel}`);
+  const outputRel = `${normalizedOutput}/`;
+  if (normalizedOutput !== "sources" && !normalizedOutput.startsWith("sources/")) {
+    throw new Error(`Output path must be under sources/: ${normalizedOutput}`);
   }
-  if (!directoryOutput && !outputRel.endsWith(".md")) {
-    throw new Error(`Output path must end in .md or /: ${outputRel}`);
-  }
-  if (!directoryOutput) {
-    assertExplicitSourceName(outputRel);
+  if (/\.md$/i.test(normalizedOutput)) {
+    throw new Error(`Output path must be a directory under sources/, not a .md file: ${normalizedOutput}`);
   }
   const archivePath = resolveWithinKb(kbRoot, archiveRel);
   const outputPath = resolveWithinKb(kbRoot, outputRel);
@@ -69908,14 +69904,12 @@ async function writeExtractedSource(archive, body, fieldsText) {
   if (!title) {
     throw new Error("Extraction aborted: body must start with an ATX H1 title (# ...).");
   }
-  const outputRel = archive.outputRel.endsWith("/") ? await directoryOutputRel(archive, title) : archive.outputRel;
-  const outputPath = resolve3(archive.kbRoot, outputRel);
+  const initialOutputRel = await directoryOutputRel(archive, title);
   const fields = parseSummaryPayload(fieldsText);
   if (!fields) {
     throw new Error("Invalid fields JSON (need non-empty description, author, publication).");
   }
   const { sourceUrl, fetched } = requireArchiveMeta(archive.meta, archive.archiveRel);
-  await refuseForeignOutput(archive, outputPath, outputRel);
   const adoption = await adoptSourceAssets({
     markdown: bodyMarkdown,
     archivePath: archive.archivePath,
@@ -69946,15 +69940,19 @@ async function writeExtractedSource(archive, body, fieldsText) {
   });
   const document4 = `${frontmatter}
 ${adoption.markdown.trimStart()}`;
-  await mkdir2(dirname2(outputPath), { recursive: true });
-  try {
-    await writeFile2(outputPath, document4, { encoding: "utf8", flag: "wx" });
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    await refuseForeignOutput(archive, outputPath, outputRel);
-    await writeFile2(outputPath, document4, { encoding: "utf8" });
+  await mkdir2(resolve3(archive.kbRoot, archive.outputRel), { recursive: true });
+  for (let suffix = 1; ; suffix++) {
+    const outputRel = suffix === 1 ? initialOutputRel : `${initialOutputRel.slice(0, -3)} ${suffix}.md`;
+    const outputPath = resolve3(archive.kbRoot, outputRel);
+    try {
+      await writeFile2(outputPath, document4, { encoding: "utf8", flag: "wx" });
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      if (!await sourceMatchesArchive(archive, outputPath)) continue;
+      await writeFile2(outputPath, document4, { encoding: "utf8" });
+    }
+    return { output: outputRel, adopted: adoption.adopted, deduplicated: adoption.deduplicated };
   }
-  return { output: outputRel, adopted: adoption.adopted, deduplicated: adoption.deduplicated };
 }
 async function directoryOutputRel(archive, title) {
   const dirPath = resolve3(archive.kbRoot, archive.outputRel);
@@ -69969,7 +69967,7 @@ async function directoryOutputRel(archive, title) {
   if (matches.length > 1) {
     matches.sort();
     throw new Error(
-      `Extraction aborted: several sources in ${archive.outputRel} already name this archive: ${matches.join(", ")}. Pass an explicit source path, or remove the extra file.`
+      `Extraction aborted: several sources in ${archive.outputRel} already name this archive: ${matches.join(", ")}. Remove the extra source file before re-extracting.`
     );
   }
   if (matches.length === 1) {
@@ -69977,29 +69975,21 @@ async function directoryOutputRel(archive, title) {
   }
   return `${archive.outputRel}${titleFilename(title)}.md`;
 }
-async function refuseForeignOutput(archive, outputPath, outputRel) {
+async function sourceMatchesArchive(archive, outputPath) {
   let existing;
   try {
     existing = await readFile3(outputPath, "utf8");
   } catch (error) {
-    if (error.code === "ENOENT") return;
+    if (error.code === "ENOENT") return false;
     throw error;
   }
   const { data } = parseFrontmatter(existing);
-  if (!rawMatchesArchive(archive, data.raw)) {
-    throw new Error(`Output already exists for a different or unknown archive: ${outputRel}`);
-  }
+  return rawMatchesArchive(archive, data.raw);
 }
 function rawMatchesArchive(archive, raw) {
   if (typeof raw !== "string") return false;
   const existing = normalizeKbRelative(raw);
   return !!existing && resolveWithinKb(archive.kbRoot, existing) === archive.archivePath;
-}
-function assertExplicitSourceName(outputRel) {
-  const filename = basename2(outputRel);
-  if (filename.startsWith(".") || !isConceptMarkdown(filename)) {
-    throw new Error(`Output path is a reserved or hidden filename: ${outputRel}`);
-  }
 }
 function titleFilename(title) {
   const cleaned = title.replace(/[/\\:*?"<>|\p{Cc}]/gu, " ").replace(/\s+/g, " ").trim().replace(/[.\s]+$/u, "").trim();
@@ -70010,7 +70000,7 @@ function titleFilename(title) {
     throw new Error("Extraction aborted: H1 title has no usable filename characters.");
   }
   if (name.startsWith(".") || !isConceptMarkdown(`${name}.md`)) {
-    throw new Error("Extraction aborted: H1 resolves to a reserved or hidden filename; supply an explicit source filename that is not hidden or reserved.");
+    throw new Error("Extraction aborted: H1 resolves to a reserved or hidden filename.");
   }
   return name;
 }
@@ -70165,7 +70155,7 @@ function resolveWithinKb(kbRoot, relPath) {
 // src/commands/extract.ts
 function registerExtractCommand(program3) {
   const extract = program3.command("extract").description("Extract an archive through a staged agent workflow");
-  extract.command("prepare").summary("Stage one archive and its output path for extraction").description("Validate raw/<archive> and a sources/ output path, then stage input and job files in .glin/work/. Output must end in .md, or / to reuse a source whose raw names this archive, else derive a filename from the extracted H1 title. Prints JSON {workDir, input, kind, body, fields} with KB-relative paths. A fresh prepare clears the previous job for this archive.").argument("<archive>", "KB-relative archive directory under raw/").argument("<output>", "KB-relative source path ending in .md, or directory under sources/ ending in /").action(async (archive, output, _options, command) => {
+  extract.command("prepare").summary("Stage one archive and its destination directory for extraction").description("Validate raw/<archive> and a destination directory under sources/, then stage input and job files in .glin/work/. The destination is always a directory (trailing slash optional); .md paths are rejected. Finish reuses a source whose raw names this archive, otherwise names it from the extracted H1 title. Prints JSON {workDir, input, kind, body, fields} with KB-relative paths. A fresh prepare clears the previous job for this archive.").argument("<archive>", "KB-relative archive directory under raw/").argument("<directory>", "KB-relative destination directory under sources/ (trailing slash optional)").action(async (archive, output, _options, command) => {
     try {
       const { baseDir } = command.optsWithGlobals();
       const prepared = await prepareExtract({ archive, output, baseDir });
@@ -70176,7 +70166,7 @@ function registerExtractCommand(program3) {
       process.exitCode = 1;
     }
   });
-  extract.command("finish").summary("Validate a staged job and write the source").description("Read job.json, body.md (leading H1), and fields.json (description, author, publication); build frontmatter, adopt images, and write the source. Directory outputs reuse a source whose raw names this archive, or a sanitized H1 filename. Refuses to overwrite a source from another archive. Prints JSON {output, adopted, deduplicated} with the final output path. Removes the job on success; keeps it on failure.").argument("<workDir>", "KB-relative .glin/work/<id> directory returned by prepare").action(async (workDir, _options, command) => {
+  extract.command("finish").summary("Validate a staged job and write the source").description("Read job.json, body.md (leading H1), and fields.json (description, author, publication); build frontmatter, adopt images, and write the source. Reuses a source whose raw names this archive, otherwise uses a sanitized H1 filename with numeric suffixes for occupied names. Prints JSON {output, adopted, deduplicated} with the final output path. Removes the job on success; keeps it on failure.").argument("<workDir>", "KB-relative .glin/work/<id> directory returned by prepare").action(async (workDir, _options, command) => {
     try {
       const { baseDir } = command.optsWithGlobals();
       console.log(JSON.stringify(await finishExtract({ workDir, baseDir })));
@@ -70185,7 +70175,7 @@ function registerExtractCommand(program3) {
       process.exitCode = 1;
     }
   });
-  extract.command("run").summary("Prepare, extract through a harness CLI, and finish one archive").description("Run prepare, two harness calls (body, then fields), and finish. --cli runs a shell command from the KB root; each call receives the system prompt, a blank line, then framing/cues and input on stdin, and must return only the body or fields JSON on stdout. The command carries its own model. Without --cli, runs tool-less pi --print; --model is optional and otherwise Pi uses its own default. Output must end in .md, or / to derive a filename from the H1 or reuse a source for this archive. Prints finish's JSON {output, adopted, deduplicated}. Failed jobs remain in .glin/work/.").argument("<archive>", "KB-relative archive directory under raw/").argument("<output>", "KB-relative source path ending in .md, or directory under sources/ ending in /").option("--cli <command>", "Headless harness shell command (carries its own model)").option("--model <provider/id>", "Model for the default Pi command only; cannot combine with --cli").action(async (archive, output, options, command) => {
+  extract.command("run").summary("Prepare, extract through a harness CLI, and finish one archive").description("Run prepare, two harness calls (body, then fields), and finish. --cli runs a shell command from the KB root; each call receives the system prompt, a blank line, then framing/cues and input on stdin, and must return only the body or fields JSON on stdout. The command carries its own model. Without --cli, runs tool-less pi --print; --model is optional and otherwise Pi uses its own default. The destination is always a directory under sources/ (trailing slash optional); .md paths are rejected. Finish names from the H1 or reuses a source for this archive, adding numeric suffixes for occupied names. Prints finish's JSON {output, adopted, deduplicated}. Failed jobs remain in .glin/work/.").argument("<archive>", "KB-relative archive directory under raw/").argument("<directory>", "KB-relative destination directory under sources/ (trailing slash optional)").option("--cli <command>", "Headless harness shell command (carries its own model)").option("--model <provider/id>", "Model for the default Pi command only; cannot combine with --cli").action(async (archive, output, options, command) => {
     try {
       const { baseDir } = command.optsWithGlobals();
       console.log(JSON.stringify(await runExtract({ archive, output, model: options.model, cli: options.cli, baseDir })));
@@ -71074,7 +71064,7 @@ stylesStripped, and archivePath.`
 import { randomUUID } from "node:crypto";
 import { existsSync as existsSync8, readFileSync as readFileSync3, realpathSync as realpathSync2 } from "node:fs";
 import { mkdir as mkdir4, open, readFile as readFile4, rename as rename2, rm as rm3, stat } from "node:fs/promises";
-import { dirname as dirname3, join as join10, relative as relative3 } from "node:path";
+import { dirname as dirname2, join as join10, relative as relative3 } from "node:path";
 var SKELETON_DIRS = ["raw", "sources", "wiki", "assets"];
 var GITIGNORE_ENTRIES = [".claude/skills/", ".agents/skills/", ".glin/work/"];
 async function initKnowledgeBase(directory) {
@@ -71122,7 +71112,7 @@ async function stampKnowledgeBase(root2, existing, command) {
   const changed = [];
   let pendingPath = root2;
   async function ensureDirectory(path2) {
-    if (!existsSync8(path2)) await ensureDirectory(dirname3(path2));
+    if (!existsSync8(path2)) await ensureDirectory(dirname2(path2));
     pendingPath = path2;
     const created = await mkdir4(path2, { recursive: true });
     if (created !== void 0) changed.push(`${relative3(root2, path2) || "."}/`);
@@ -71131,11 +71121,11 @@ async function stampKnowledgeBase(root2, existing, command) {
     pendingPath = path2;
     const previous3 = existsSync8(path2) ? await readFile4(path2, "utf8") : void 0;
     if (previous3 === content3) return;
-    await ensureDirectory(dirname3(path2));
+    await ensureDirectory(dirname2(path2));
     pendingPath = path2;
     const destination = previous3 === void 0 ? path2 : realpathSync2(path2);
     const mode = previous3 === void 0 ? void 0 : (await stat(destination)).mode;
-    const temporary = join10(dirname3(destination), `.glin-${randomUUID()}.tmp`);
+    const temporary = join10(dirname2(destination), `.glin-${randomUUID()}.tmp`);
     try {
       const file = await open(temporary, "wx", mode);
       try {
