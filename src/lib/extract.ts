@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -7,6 +8,10 @@ import { isConceptMarkdown } from "./concepts.js";
 import { requireBaseDir } from "./kb.js";
 import { parseFrontmatter } from "./frontmatter.js";
 import { extractPdfText } from "./pdf.js";
+import { SKILL_ROOT } from "./paths.js";
+
+/** Today's extract model. Not configurable beyond `extract run --model`. */
+export const DEFAULT_EXTRACT_MODEL = "openai/gpt-5.6-luna";
 
 /** Fields we read from meta.json for programmatic frontmatter. */
 type ArchiveMeta = {
@@ -132,8 +137,10 @@ export async function prepareExtract(options: {
 export async function finishExtract(options: {
   workDir: string;
   baseDir?: string;
+  /** False when the caller already resolved this KB and printed any stale-stamp warning. */
+  warnStamp?: boolean;
 }): Promise<ExtractFinished> {
-  const kbRoot = requireBaseDir(options.baseDir);
+  const kbRoot = requireBaseDir(options.baseDir, options.warnStamp !== false);
   const normalized = normalizeKbRelative(options.workDir);
   const workPath = normalized && resolveWithinKb(kbRoot, normalized);
   if (!workPath || !/^\.glin\/work\/[^/]+$/.test(relative(kbRoot, workPath).replaceAll("\\", "/"))) {
@@ -154,7 +161,119 @@ export async function finishExtract(options: {
   return result;
 }
 
-/** Shared deterministic completion for the CLI protocol and the legacy Pi tool. */
+/**
+ * Pi driver: prepare, two tool-less `pi --print` calls, finish.
+ * A failed call leaves the work directory in place.
+ */
+export async function runExtract(options: {
+  archive: string;
+  output: string;
+  model?: string;
+  baseDir?: string;
+}): Promise<ExtractFinished> {
+  const model = options.model?.trim() || DEFAULT_EXTRACT_MODEL;
+  const prepared = await prepareExtract(options);
+  // prepare already resolved the KB and printed any stale-stamp warning.
+  const kbRoot = resolve(options.baseDir ?? process.cwd());
+  try {
+    const job = JSON.parse(await readFile(join(kbRoot, prepared.workDir, "job.json"), "utf8")) as { archive: string };
+    const input = await readFile(join(kbRoot, prepared.input), "utf8");
+    const isPdf = prepared.kind === "pdf";
+    const extractPrompt = await readFile(
+      join(SKILL_ROOT, "prompts", isPdf ? "extract-pdf.md" : "extract-html.md"),
+      "utf8",
+    );
+    const body = (await piPrint({
+      model,
+      cwd: kbRoot,
+      systemPrompt: extractPrompt,
+      stdin: [
+        `<file name="${job.archive}/${isPdf ? "document.pdf.txt" : "index.html"}">`,
+        input,
+        "</file>",
+        "",
+        `Extract the main content of this ${isPdf ? "PDF" : "HTML page"} into faithful markdown.\nReturn only the markdown body (no frontmatter). Start with an H1 title.`,
+      ].join("\n"),
+    })).trim();
+    if (!body) {
+      throw new Error("pi returned an empty extraction.");
+    }
+    await writeFile(join(kbRoot, prepared.body), body);
+    const summaryPrompt = await readFile(join(SKILL_ROOT, "prompts", "summary.md"), "utf8");
+    const fields = await piPrint({
+      model,
+      cwd: kbRoot,
+      systemPrompt: summaryPrompt,
+      stdin: ["Extract navigation metadata for the following article:", "", body].join("\n"),
+    });
+    if (!fields.trim()) {
+      throw new Error("pi returned an empty summary.");
+    }
+    await writeFile(join(kbRoot, prepared.fields), fields);
+    return await finishExtract({ workDir: prepared.workDir, baseDir: options.baseDir, warnStamp: false });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const sentence = message.endsWith(".") ? message : `${message}.`;
+    throw new Error(`${sentence} Work directory kept at ${prepared.workDir}.`);
+  }
+}
+
+/** Pi colors its stderr. The ESC is built at runtime so the source stays lint-clean. */
+function stripAnsi(text: string): string {
+  const esc = String.fromCharCode(27);
+  return text.replace(new RegExp(`${esc}\\[[0-?]*[ -/]*[@-~]`, "g"), "");
+}
+
+/** One tool-less `pi --print`. The system prompt is the prompt file's text. */
+function piPrint(options: { model: string; systemPrompt: string; stdin: string; cwd: string }): Promise<string> {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn("pi", [
+      "--print",
+      "--no-tools",
+      "--no-session",
+      "--no-context-files",
+      "--no-skills",
+      "--no-extensions",
+      "--system-prompt",
+      options.systemPrompt,
+      // An empty value skips ~/.pi and project APPEND_SYSTEM.md. Omitting the flag makes Pi load them.
+      "--append-system-prompt",
+      "",
+      "--model",
+      options.model,
+    ], { cwd: options.cwd, stdio: ["pipe", "pipe", "pipe"] });
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    let settled = false;
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+    child.on("error", (error) => {
+      const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+      fail(new Error(missing ? "pi is not installed or not on PATH." : `pi failed to start: ${error.message}`));
+    });
+    child.on("close", (code, signal) => {
+      if (settled) return;
+      settled = true;
+      if (code === 0) {
+        resolvePromise(Buffer.concat(stdout).toString("utf8"));
+        return;
+      }
+      const text = stripAnsi(Buffer.concat(stderr).toString("utf8")).trim();
+      const detail = text.length > 500 ? `${text.slice(0, 500)}…` : text;
+      const status = signal ? `pi killed by ${signal}` : `pi exited ${code}`;
+      reject(new Error(detail ? `${status}: ${detail}` : `${status}.`));
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(options.stdin);
+  });
+}
+
+/** Build and write the source from body text and fields JSON. */
 export async function writeExtractedSource(
   archive: ExtractArchive,
   body: string,

@@ -16,7 +16,25 @@ Otherwise pass the destination directory with a trailing slash, such as `sources
 Finish derives the filename from the extracted H1 title; do not read raw input in the main context to choose a filename.
 Both paths must be KB-relative, with no `..` segments.
 
-When the harness has native subagents and the named `glin-extractor` is available, use it for each archive.
+When `PI_CODING_AGENT` is set, Pi is the harness.
+Run `glin extract run` once per archive, and wait for it to finish before the next.
+Do not dispatch `glin-extractor`, and do not read the raw input in the main context.
+
+```sh
+glin extract run raw/example.com/my-post "sources/example.com/My Post.md"
+```
+
+Pass a destination directory with a trailing slash when the title is not known.
+Add `--model provider/id` only when the user names a model.
+The default is `openai/gpt-5.6-luna`.
+The command prints finish's JSON (`output`, `adopted`, `deduplicated`).
+Report `ok <output>` using that `output` path, or `failed <archive>: <reason>`.
+On failure, the command prints the reason on stderr and keeps the work directory.
+Do not fall back to a subagent or to the inline flow.
+After all archives, run `glin index`.
+
+When `PI_CODING_AGENT` is not set, and the harness has native subagents
+and the named `glin-extractor` is available, use it for each archive.
 In Claude Code, select `glin-extractor` as the subagent type; its definition selects Haiku.
 In Codex, call `spawn_agent` with `agent_type: "glin-extractor"` and the two-line task below as `message`.
 After successful spawn calls, wait for those spawned agents to finish; do not wait before dispatching them.
@@ -39,7 +57,7 @@ Collect `ok <output>` or `failed <archive>: <reason>`; do not read raw input or 
 Report those lines to the user, including failures, then run `glin index` after all batches finish.
 If an agent definition was just stamped and the harness has not loaded it, restart the harness to enable it.
 
-When the harness has no native subagents or no `glin-extractor` definition, use the inline fallback below.
+When `PI_CODING_AGENT` is not set, and the harness has no native subagents or no `glin-extractor` definition, use the inline fallback below.
 Scope is extraction into `sources/`, unless the user also asked for wiki work.
 
 ## Inline fallback: prepare
@@ -89,7 +107,7 @@ The main agent performs this middle step itself.
    Infer author and publication only when present in the content; use a display name, not a URL.
    Metadata recorded by fetch takes precedence over inferred author and publication.
 
-The shared prompts describe a tool-less reply format for compatibility with the legacy Pi tool.
+The shared prompts describe a tool-less reply format, which `extract run` uses.
 In this inline flow, read and write the files using the harness's tools instead of returning their contents in chat.
 Do not use scripts to select main content or generate prose.
 

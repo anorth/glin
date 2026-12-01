@@ -1,9 +1,13 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { Command } from "commander";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerExtractCommand } from "../commands/extract.js";
 import { finishExtract, prepareExtract, type ExtractPrepared } from "./extract.js";
+import { BEGIN_GLIN, END_GLIN } from "./kb.js";
+import { SKILL_ROOT } from "./paths.js";
 
 const ARCHIVE = "raw/example.com/blog-my-post";
 const OUTPUT = "sources/example.com/My Post.md";
@@ -208,6 +212,183 @@ describe("extraction protocol", () => {
     expect(existsSync(join(kbRoot, job.fields))).toBe(false);
     expect(JSON.parse(await readFile(join(kbRoot, job.workDir, "job.json"), "utf8"))).toEqual({
       archive: ARCHIVE, output: "sources/Retitled.md",
+    });
+  });
+});
+
+const PI_STUB = `#!/usr/bin/env node
+const fs = require("node:fs");
+const chunks = [];
+process.stdin.on("data", (chunk) => chunks.push(chunk));
+process.stdin.on("end", () => {
+  const stdin = Buffer.concat(chunks).toString("utf8");
+  const argv = process.argv.slice(2);
+  fs.appendFileSync(process.env.PI_STUB_LOG, JSON.stringify({ argv, stdin }) + "\\n");
+  if (process.env.PI_STUB_FAIL === "1") {
+    process.stderr.write("stub failed\\n");
+    process.exit(1);
+  }
+  const system = argv[argv.indexOf("--system-prompt") + 1] || "";
+  if (system.startsWith("You write navigation metadata")) {
+    const fields = { description: "A short navigation description.", author: null, publication: null };
+    const fence = String.fromCharCode(96, 96, 96);
+    process.stdout.write(fence + "json\\n" + JSON.stringify(fields) + "\\n" + fence + "\\n");
+    return;
+  }
+  process.stdout.write("# My Post\\n\\nParagraph.\\n");
+});
+`;
+
+const PI_FLAGS = [
+  "--print", "--no-tools", "--no-session", "--no-context-files", "--no-skills", "--no-extensions",
+];
+
+async function withPi(stub: string | null, fn: () => Promise<void>): Promise<void> {
+  const saved = {
+    PATH: process.env.PATH,
+    PI_STUB_LOG: process.env.PI_STUB_LOG,
+    PI_STUB_FAIL: process.env.PI_STUB_FAIL,
+  };
+  const bin = await mkdtemp(join(tmpdir(), "glin-pi-"));
+  try {
+    if (stub) {
+      await writeFile(join(bin, "pi"), stub);
+      await chmod(join(bin, "pi"), 0o755);
+      process.env.PI_STUB_LOG = join(bin, "calls.log");
+    }
+    process.env.PATH = stub ? `${bin}:${saved.PATH}` : bin;
+    await fn();
+  } finally {
+    process.env.PATH = saved.PATH;
+    if (saved.PI_STUB_LOG === undefined) delete process.env.PI_STUB_LOG;
+    else process.env.PI_STUB_LOG = saved.PI_STUB_LOG;
+    if (saved.PI_STUB_FAIL === undefined) delete process.env.PI_STUB_FAIL;
+    else process.env.PI_STUB_FAIL = saved.PI_STUB_FAIL;
+    await rm(bin, { recursive: true, force: true });
+  }
+}
+
+async function runExtractCli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const program = new Command();
+  program.exitOverride();
+  program.option("-b, --base-dir <dir>", "kb");
+  registerExtractCommand(program);
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const log = vi.spyOn(console, "log").mockImplementation((message) => { stdout.push(String(message)); });
+  const err = vi.spyOn(console, "error").mockImplementation((message) => { stderr.push(String(message)); });
+  const previous = process.exitCode;
+  process.exitCode = 0;
+  let code = 0;
+  try {
+    await program.parseAsync(["node", "glin", "-b", kbRoot, "extract", "run", ...args], { from: "node" });
+    code = process.exitCode ?? 0;
+  } finally {
+    log.mockRestore();
+    err.mockRestore();
+    process.exitCode = previous;
+  }
+  return { code, stdout: stdout.join("\n"), stderr: stderr.join("\n") };
+}
+
+async function stubCalls(): Promise<{ argv: string[]; stdin: string }[]> {
+  const text = await readFile(process.env.PI_STUB_LOG!, "utf8");
+  return text.trim().split("\n").map((line) => JSON.parse(line) as { argv: string[]; stdin: string });
+}
+
+describe("pi driver", () => {
+  it("html flags and source", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result).toMatchObject({ code: 0, stderr: "" });
+      expect(JSON.parse(result.stdout)).toMatchObject({ output: OUTPUT, adopted: [], deduplicated: [] });
+      const htmlPrompt = await readFile(join(SKILL_ROOT, "prompts", "extract-html.md"), "utf8");
+      const summaryPrompt = await readFile(join(SKILL_ROOT, "prompts", "summary.md"), "utf8");
+      const calls = await stubCalls();
+      expect(calls.map((call) => call.argv)).toEqual([
+        [...PI_FLAGS, "--system-prompt", htmlPrompt, "--append-system-prompt", "", "--model", "openai/gpt-5.6-luna"],
+        [...PI_FLAGS, "--system-prompt", summaryPrompt, "--append-system-prompt", "", "--model", "openai/gpt-5.6-luna"],
+      ]);
+      expect(calls[0].stdin).toBe([
+        `<file name="${ARCHIVE}/index.html">`,
+        HTML,
+        "</file>",
+        "",
+        "Extract the main content of this HTML page into faithful markdown.",
+        "Return only the markdown body (no frontmatter). Start with an H1 title.",
+      ].join("\n"));
+      expect(calls[1].stdin).toBe([
+        "Extract navigation metadata for the following article:",
+        "",
+        "# My Post\n\nParagraph.",
+      ].join("\n"));
+      const document = await readFile(join(kbRoot, OUTPUT), "utf8");
+      expect(document).toContain('title: "My Post"');
+      expect(document).toContain('description: "A short navigation description."');
+      expect(await readdir(join(kbRoot, ".glin", "work"))).toEqual([]);
+    });
+  });
+
+  it("pdf prompt", async () => {
+    await setup({ pdf: true });
+    await withPi(PI_STUB, async () => {
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result.code).toBe(0);
+      const pdfPrompt = await readFile(join(SKILL_ROOT, "prompts", "extract-pdf.md"), "utf8");
+      const calls = await stubCalls();
+      expect(calls[0].argv).toContain(pdfPrompt);
+      expect(calls[0].stdin.startsWith(`<file name="${ARCHIVE}/document.pdf.txt">\nHello\n</file>`)).toBe(true);
+      expect(calls[0].stdin).toContain("Extract the main content of this PDF into faithful markdown.");
+      expect(await readFile(join(kbRoot, OUTPUT), "utf8")).toContain("type: Paper");
+    });
+  });
+
+  it("directory output and model", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      const result = await runExtractCli([ARCHIVE, "sources/example.com/", "--model", "custom/model"]);
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.stdout).output).toBe("sources/example.com/My Post.md");
+      const calls = await stubCalls();
+      expect(calls.every((call) => call.argv.at(-1) === "custom/model")).toBe(true);
+    });
+  });
+
+  it("missing pi", async () => {
+    await setup();
+    await withPi(null, async () => {
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
+      const [workId] = await readdir(join(kbRoot, ".glin", "work"));
+      expect(result.stderr).toBe(
+        `glin extract run: pi is not installed or not on PATH. Work directory kept at .glin/work/${workId}.`,
+      );
+    });
+  });
+
+  it("stale stamp warns once", async () => {
+    await setup();
+    await writeFile(join(kbRoot, "AGENTS.md"), `${BEGIN_GLIN}\n<!-- glin-version: 0.0.0 -->\n${END_GLIN}\n`);
+    await withPi(PI_STUB, async () => {
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result.code).toBe(0);
+      expect(result.stderr).toBe("glin: this KB was stamped by glin 0.0.0; run glin upgrade");
+    });
+  });
+
+  it("pi failure", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      process.env.PI_STUB_FAIL = "1";
+      const result = await runExtractCli([ARCHIVE, OUTPUT]);
+      expect(result.code).toBe(1);
+      const [workId] = await readdir(join(kbRoot, ".glin", "work"));
+      expect(result.stderr).toBe(
+        `glin extract run: pi exited 1: stub failed. Work directory kept at .glin/work/${workId}.`,
+      );
     });
   });
 });

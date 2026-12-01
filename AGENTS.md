@@ -29,6 +29,7 @@ The division is strict and load-bearing:
 
 - **glin (code) does the deterministic, mechanical work:** fetching, localizing images, regenerating indexes, maintaining caches, running search,
   and `extract prepare` / `finish` (staged input, frontmatter, asset adoption, validation).
+  `extract run` sequences that protocol around two tool-less `pi --print` calls and does not interpret the page.
 - **skills + the LLM do the judgment work:** the extractor's middle step (faithful body and fields),
   writing and organizing the wiki, deciding what connects to what.
 
@@ -74,7 +75,7 @@ Keep subcommands as thin wrappers over `lib/` functions.
 
 - **TypeScript / Node.** esbuild bundles the CLI to one script with dependencies inlined, so a skill install needs no `node_modules`.
 - **One binary, subcommands:** `glin fetch | read | web-search | search | index | extract | init | upgrade`.
-  `reindex` is an alias of `index`; `extract` has subcommands `prepare` and `finish`. One thing to install and version; one `--help` surface.
+  `reindex` is an alias of `index`; `extract` has subcommands `prepare`, `run`, and `finish`. One thing to install and version; one `--help` surface.
 - **Convention over configuration.** Hardcode the KB skeleton (`raw/ sources/ wiki/ assets/`); do not parameterize layout or frontmatter yet. Promote something to config only when a real second KB needs it to differ.
 - **Language-agnostic invocation.** The agent calls glin by shelling out, so every command must be usable and legible from a plain terminal, with a clear `--help`.
 - **Local dev:** `npm run build` (or `npm run dev`) rewrites `skills/glin/scripts/glin.mjs`, the `glin` bin.

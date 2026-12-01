@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { finishExtract, prepareExtract } from "../lib/extract.js";
+import { DEFAULT_EXTRACT_MODEL, finishExtract, prepareExtract, runExtract } from "../lib/extract.js";
 
 export function registerExtractCommand(program: Command): void {
   const extract = program.command("extract").description("Extract an archive through a staged agent workflow");
@@ -27,6 +27,21 @@ export function registerExtractCommand(program: Command): void {
         console.log(JSON.stringify(await finishExtract({ workDir, baseDir })));
       } catch (error) {
         console.error(`glin extract finish: ${error instanceof Error ? error.message : String(error)}`);
+        process.exitCode = 1;
+      }
+    });
+  extract
+    .command("run")
+    .description(`Run prepare, two tool-less pi --print calls (body, then fields), and finish. Output must end in .md, or / to derive a filename from the extracted H1 title. Prints finish's JSON {output, adopted, deduplicated}. Default model: ${DEFAULT_EXTRACT_MODEL}.`)
+    .argument("<archive>", "KB-relative archive directory under raw/")
+    .argument("<output>", "KB-relative source path ending in .md, or directory under sources/ ending in /")
+    .option("--model <provider/id>", "Model as provider/id")
+    .action(async (archive: string, output: string, options: { model?: string }, command) => {
+      try {
+        const { baseDir } = command.optsWithGlobals() as { baseDir?: string };
+        console.log(JSON.stringify(await runExtract({ archive, output, model: options.model, baseDir })));
+      } catch (error) {
+        console.error(`glin extract run: ${error instanceof Error ? error.message : String(error)}`);
         process.exitCode = 1;
       }
     });

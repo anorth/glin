@@ -6,10 +6,10 @@ export const BEGIN_GLIN = "<!-- BEGIN GLIN -->";
 export const END_GLIN = "<!-- END GLIN -->";
 
 /** Resolve the KB root from an optional --base-dir value (defaults to cwd). */
-export function resolveBaseDir(baseDir?: string): string {
+export function resolveBaseDir(baseDir?: string, warn = true): string {
   const root = baseDir ? resolve(process.cwd(), baseDir) : process.cwd();
   const agentsPath = join(root, "AGENTS.md");
-  if (existsSync(agentsPath)) {
+  if (warn && existsSync(agentsPath)) {
     const agents = readFileSync(agentsPath, "utf8");
     const start = agents.indexOf(BEGIN_GLIN);
     const end = agents.indexOf(END_GLIN);
@@ -27,8 +27,8 @@ export function resolveBaseDir(baseDir?: string): string {
 }
 
 /** Ensure the base directory looks like a glin knowledge base (has raw/). */
-export function requireBaseDir(baseDir?: string): string {
-  const root = resolveBaseDir(baseDir);
+export function requireBaseDir(baseDir?: string, warn = true): string {
+  const root = resolveBaseDir(baseDir, warn);
   const rawDir = join(root, "raw");
   if (!existsSync(rawDir)) {
     throw new Error(
