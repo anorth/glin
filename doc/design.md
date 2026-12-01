@@ -389,10 +389,17 @@ the extractor definitions and the installed skill, and never touches human-owned
 - **`init`** stamps a KB from the skill's templates.
   It never overwrites human content: it appends to an existing `AGENTS.md` or `CLAUDE.md`
   and keeps an existing `index.md`.
-  It refuses a KB that already has a glin block.
+  It is safe to rerun after partial failure or on a complete KB:
+  it refreshes a valid managed block in place and fills in missing files and skeleton directories.
+  Malformed glin blocks still fail.
+  Harness extractor definitions are written first, before any other setup files or skeleton directories.
+  A stamping failure names the failed path and error, lists paths already created or changed
+  (or says nothing changed), and tells the caller to fix access and rerun `glin init`.
 - **`upgrade`** first updates the installed skill through `npx skills`.
   If the bundle changed, it re-runs the new bundle so stamping uses the new templates.
-  Then it restamps the managed block and extractor definitions.
+  Then it restamps the extractor definitions first, followed by the managed block and support files.
+  Stamping failures report the failed path, error, and paths already changed, as init does;
+  recovery is to fix access and rerun `glin upgrade`.
   If the skill can't be updated (no `npx`, offline, not installed with `npx skills`), it warns and still restamps.
   Pi-era KBs are migrated by hand.
 - **`extract prepare <archive> <output>`** validates the paths and the archive, including `meta.json`,

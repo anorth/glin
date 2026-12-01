@@ -53508,10 +53508,10 @@ var require_helpers = __commonJS({
         return !arr.includes(node2, i2 + 1);
       });
       nodes.sort(function(a2, b2) {
-        var relative3 = compareDocumentPosition(a2, b2);
-        if (relative3 & DocumentPosition.PRECEDING) {
+        var relative4 = compareDocumentPosition(a2, b2);
+        if (relative4 & DocumentPosition.PRECEDING) {
           return -1;
-        } else if (relative3 & DocumentPosition.FOLLOWING) {
+        } else if (relative4 & DocumentPosition.FOLLOWING) {
           return 1;
         }
         return 0;
@@ -58172,12 +58172,12 @@ function emphasis(node2, _2, state, info2) {
     })
   );
   const betweenHead = between2.charCodeAt(0);
-  const open = encodeInfo(
+  const open2 = encodeInfo(
     info2.before.charCodeAt(info2.before.length - 1),
     betweenHead,
     marker
   );
-  if (open.inside) {
+  if (open2.inside) {
     between2 = encodeCharacterReference(betweenHead) + between2.slice(1);
   }
   const betweenTail = between2.charCodeAt(between2.length - 1);
@@ -58189,7 +58189,7 @@ function emphasis(node2, _2, state, info2) {
   exit3();
   state.attentionEncodeSurroundingInfo = {
     after: close.outside,
-    before: open.outside
+    before: open2.outside
   };
   return before + between2 + after;
 }
@@ -58788,12 +58788,12 @@ function strong(node2, _2, state, info2) {
     })
   );
   const betweenHead = between2.charCodeAt(0);
-  const open = encodeInfo(
+  const open2 = encodeInfo(
     info2.before.charCodeAt(info2.before.length - 1),
     betweenHead,
     marker
   );
-  if (open.inside) {
+  if (open2.inside) {
     between2 = encodeCharacterReference(betweenHead) + between2.slice(1);
   }
   const betweenTail = between2.charCodeAt(between2.length - 1);
@@ -58805,7 +58805,7 @@ function strong(node2, _2, state, info2) {
   exit3();
   state.attentionEncodeSurroundingInfo = {
     after: close.outside,
-    before: open.outside
+    before: open2.outside
   };
   return before + between2 + after;
 }
@@ -62195,7 +62195,7 @@ var attention = {
 };
 function resolveAllAttention(events, context) {
   let index2 = -1;
-  let open;
+  let open2;
   let group;
   let text5;
   let openingSequence;
@@ -62205,16 +62205,16 @@ function resolveAllAttention(events, context) {
   let offset;
   while (++index2 < events.length) {
     if (events[index2][0] === "enter" && events[index2][1].type === "attentionSequence" && events[index2][1]._close) {
-      open = index2;
-      while (open--) {
-        if (events[open][0] === "exit" && events[open][1].type === "attentionSequence" && events[open][1]._open && // If the markers are the same:
-        context.sliceSerialize(events[open][1]).charCodeAt(0) === context.sliceSerialize(events[index2][1]).charCodeAt(0)) {
-          if ((events[open][1]._close || events[index2][1]._open) && (events[index2][1].end.offset - events[index2][1].start.offset) % 3 && !((events[open][1].end.offset - events[open][1].start.offset + events[index2][1].end.offset - events[index2][1].start.offset) % 3)) {
+      open2 = index2;
+      while (open2--) {
+        if (events[open2][0] === "exit" && events[open2][1].type === "attentionSequence" && events[open2][1]._open && // If the markers are the same:
+        context.sliceSerialize(events[open2][1]).charCodeAt(0) === context.sliceSerialize(events[index2][1]).charCodeAt(0)) {
+          if ((events[open2][1]._close || events[index2][1]._open) && (events[index2][1].end.offset - events[index2][1].start.offset) % 3 && !((events[open2][1].end.offset - events[open2][1].start.offset + events[index2][1].end.offset - events[index2][1].start.offset) % 3)) {
             continue;
           }
-          use = events[open][1].end.offset - events[open][1].start.offset > 1 && events[index2][1].end.offset - events[index2][1].start.offset > 1 ? 2 : 1;
+          use = events[open2][1].end.offset - events[open2][1].start.offset > 1 && events[index2][1].end.offset - events[index2][1].start.offset > 1 ? 2 : 1;
           const start = {
-            ...events[open][1].end
+            ...events[open2][1].end
           };
           const end = {
             ...events[index2][1].start
@@ -62225,7 +62225,7 @@ function resolveAllAttention(events, context) {
             type: use > 1 ? "strongSequence" : "emphasisSequence",
             start,
             end: {
-              ...events[open][1].end
+              ...events[open2][1].end
             }
           };
           closingSequence = {
@@ -62238,7 +62238,7 @@ function resolveAllAttention(events, context) {
           text5 = {
             type: use > 1 ? "strongText" : "emphasisText",
             start: {
-              ...events[open][1].end
+              ...events[open2][1].end
             },
             end: {
               ...events[index2][1].start
@@ -62253,18 +62253,18 @@ function resolveAllAttention(events, context) {
               ...closingSequence.end
             }
           };
-          events[open][1].end = {
+          events[open2][1].end = {
             ...openingSequence.start
           };
           events[index2][1].start = {
             ...closingSequence.end
           };
           nextEvents = [];
-          if (events[open][1].end.offset - events[open][1].start.offset) {
-            nextEvents = push(nextEvents, [["enter", events[open][1], context], ["exit", events[open][1], context]]);
+          if (events[open2][1].end.offset - events[open2][1].start.offset) {
+            nextEvents = push(nextEvents, [["enter", events[open2][1], context], ["exit", events[open2][1], context]]);
           }
           nextEvents = push(nextEvents, [["enter", group, context], ["enter", openingSequence, context], ["exit", openingSequence, context], ["enter", text5, context]]);
-          nextEvents = push(nextEvents, resolveAll(context.parser.constructs.insideSpan.null, events.slice(open + 1, index2), context));
+          nextEvents = push(nextEvents, resolveAll(context.parser.constructs.insideSpan.null, events.slice(open2 + 1, index2), context));
           nextEvents = push(nextEvents, [["exit", text5, context], ["enter", closingSequence, context], ["exit", closingSequence, context], ["exit", group, context]]);
           if (events[index2][1].end.offset - events[index2][1].start.offset) {
             offset = 2;
@@ -62272,8 +62272,8 @@ function resolveAllAttention(events, context) {
           } else {
             offset = 0;
           }
-          splice(events, open - 1, index2 - open + 3, nextEvents);
-          index2 = open + nextEvents.length - offset - 2;
+          splice(events, open2 - 1, index2 - open2 + 3, nextEvents);
+          index2 = open2 + nextEvents.length - offset - 2;
           break;
         }
       }
@@ -62305,10 +62305,10 @@ function tokenizeAttention(effects, ok3) {
     }
     const token = effects.exit("attentionSequence");
     const after = classifyCharacter(code3);
-    const open = !after || after === 2 && before || attentionMarkers2.includes(code3);
+    const open2 = !after || after === 2 && before || attentionMarkers2.includes(code3);
     const close = !before || before === 2 && after || attentionMarkers2.includes(previous3);
-    token._open = Boolean(marker === 42 ? open : open && (before || !close));
-    token._close = Boolean(marker === 42 ? close : close && (after || !open));
+    token._open = Boolean(marker === 42 ? open2 : open2 && (before || !close));
+    token._close = Boolean(marker === 42 ? close : close && (after || !open2));
     return ok3(code3);
   }
 }
@@ -62332,9 +62332,9 @@ function tokenizeAutolink(effects, ok3, nok) {
     effects.consume(code3);
     effects.exit("autolinkMarker");
     effects.enter("autolinkProtocol");
-    return open;
+    return open2;
   }
-  function open(code3) {
+  function open2(code3) {
     if (asciiAlpha(code3)) {
       effects.consume(code3);
       return schemeOrEmailAtext;
@@ -62556,9 +62556,9 @@ function tokenizeCharacterReference(effects, ok3, nok) {
     effects.enter("characterReferenceMarker");
     effects.consume(code3);
     effects.exit("characterReferenceMarker");
-    return open;
+    return open2;
   }
-  function open(code3) {
+  function open2(code3) {
     if (code3 === 35) {
       effects.enter("characterReferenceMarkerNumeric");
       effects.consume(code3);
@@ -63927,9 +63927,9 @@ function tokenizeHtmlFlow(effects, ok3, nok) {
     effects.enter("htmlFlow");
     effects.enter("htmlFlowData");
     effects.consume(code3);
-    return open;
+    return open2;
   }
-  function open(code3) {
+  function open2(code3) {
     if (code3 === 33) {
       effects.consume(code3);
       return declarationOpen;
@@ -64277,9 +64277,9 @@ function tokenizeHtmlText(effects, ok3, nok) {
     effects.enter("htmlText");
     effects.enter("htmlTextData");
     effects.consume(code3);
-    return open;
+    return open2;
   }
-  function open(code3) {
+  function open2(code3) {
     if (code3 === 33) {
       effects.consume(code3);
       return declarationOpen;
@@ -64605,12 +64605,12 @@ function resolveToLabelEnd(events, context) {
   let index2 = events.length;
   let offset = 0;
   let token;
-  let open;
+  let open2;
   let close;
   let media;
   while (index2--) {
     token = events[index2][1];
-    if (open) {
+    if (open2) {
       if (token.type === "link" || token.type === "labelLink" && token._inactive) {
         break;
       }
@@ -64619,7 +64619,7 @@ function resolveToLabelEnd(events, context) {
       }
     } else if (close) {
       if (events[index2][0] === "enter" && (token.type === "labelImage" || token.type === "labelLink") && !token._balanced) {
-        open = index2;
+        open2 = index2;
         if (token.type !== "labelLink") {
           offset = 2;
           break;
@@ -64630,9 +64630,9 @@ function resolveToLabelEnd(events, context) {
     }
   }
   const group = {
-    type: events[open][1].type === "labelLink" ? "link" : "image",
+    type: events[open2][1].type === "labelLink" ? "link" : "image",
     start: {
-      ...events[open][1].start
+      ...events[open2][1].start
     },
     end: {
       ...events[events.length - 1][1].end
@@ -64641,7 +64641,7 @@ function resolveToLabelEnd(events, context) {
   const label = {
     type: "label",
     start: {
-      ...events[open][1].start
+      ...events[open2][1].start
     },
     end: {
       ...events[close][1].end
@@ -64650,20 +64650,20 @@ function resolveToLabelEnd(events, context) {
   const text5 = {
     type: "labelText",
     start: {
-      ...events[open + offset + 2][1].end
+      ...events[open2 + offset + 2][1].end
     },
     end: {
       ...events[close - 2][1].start
     }
   };
   media = [["enter", group, context], ["enter", label, context]];
-  media = push(media, events.slice(open + 1, open + offset + 3));
+  media = push(media, events.slice(open2 + 1, open2 + offset + 3));
   media = push(media, [["enter", text5, context]]);
-  media = push(media, resolveAll(context.parser.constructs.insideSpan.null, events.slice(open + offset + 4, close - 3), context));
+  media = push(media, resolveAll(context.parser.constructs.insideSpan.null, events.slice(open2 + offset + 4, close - 3), context));
   media = push(media, [["exit", text5, context], events[close - 2], events[close - 1], ["exit", label, context]]);
   media = push(media, events.slice(close + 1));
   media = push(media, [["exit", group, context]]);
-  splice(events, open, events.length, media);
+  splice(events, open2, events.length, media);
   return events;
 }
 function tokenizeLabelEnd(effects, ok3, nok) {
@@ -64808,9 +64808,9 @@ function tokenizeLabelStartImage(effects, ok3, nok) {
     effects.enter("labelImageMarker");
     effects.consume(code3);
     effects.exit("labelImageMarker");
-    return open;
+    return open2;
   }
-  function open(code3) {
+  function open2(code3) {
     if (code3 === 91) {
       effects.enter("labelMarker");
       effects.consume(code3);
@@ -65425,30 +65425,30 @@ function gfmStrikethrough(options) {
     let index2 = -1;
     while (++index2 < events.length) {
       if (events[index2][0] === "enter" && events[index2][1].type === "strikethroughSequenceTemporary" && events[index2][1]._close) {
-        let open = index2;
-        while (open--) {
-          if (events[open][0] === "exit" && events[open][1].type === "strikethroughSequenceTemporary" && events[open][1]._open && // If the sizes are the same:
-          events[index2][1].end.offset - events[index2][1].start.offset === events[open][1].end.offset - events[open][1].start.offset) {
+        let open2 = index2;
+        while (open2--) {
+          if (events[open2][0] === "exit" && events[open2][1].type === "strikethroughSequenceTemporary" && events[open2][1]._open && // If the sizes are the same:
+          events[index2][1].end.offset - events[index2][1].start.offset === events[open2][1].end.offset - events[open2][1].start.offset) {
             events[index2][1].type = "strikethroughSequence";
-            events[open][1].type = "strikethroughSequence";
+            events[open2][1].type = "strikethroughSequence";
             const strikethrough = {
               type: "strikethrough",
-              start: Object.assign({}, events[open][1].start),
+              start: Object.assign({}, events[open2][1].start),
               end: Object.assign({}, events[index2][1].end)
             };
             const text5 = {
               type: "strikethroughText",
-              start: Object.assign({}, events[open][1].end),
+              start: Object.assign({}, events[open2][1].end),
               end: Object.assign({}, events[index2][1].start)
             };
-            const nextEvents = [["enter", strikethrough, context], ["enter", events[open][1], context], ["exit", events[open][1], context], ["enter", text5, context]];
+            const nextEvents = [["enter", strikethrough, context], ["enter", events[open2][1], context], ["exit", events[open2][1], context], ["enter", text5, context]];
             const insideSpan2 = context.parser.constructs.insideSpan.null;
             if (insideSpan2) {
-              splice(nextEvents, nextEvents.length, 0, resolveAll(insideSpan2, events.slice(open + 1, index2), context));
+              splice(nextEvents, nextEvents.length, 0, resolveAll(insideSpan2, events.slice(open2 + 1, index2), context));
             }
             splice(nextEvents, nextEvents.length, 0, [["exit", text5, context], ["enter", events[index2][1], context], ["exit", events[index2][1], context], ["exit", strikethrough, context]]);
-            splice(events, open - 1, index2 - open + 3, nextEvents);
-            index2 = open + nextEvents.length - 2;
+            splice(events, open2 - 1, index2 - open2 + 3, nextEvents);
+            index2 = open2 + nextEvents.length - 2;
             break;
           }
         }
@@ -65998,8 +65998,8 @@ function gfmTaskListItem() {
 }
 function tokenizeTasklistCheck(effects, ok3, nok) {
   const self2 = this;
-  return open;
-  function open(code3) {
+  return open2;
+  function open2(code3) {
     if (
       // Exit if there’s stuff before.
       self2.previous !== null || // Exit if not in the first content that is the first child of a list
@@ -67291,8 +67291,8 @@ function compiler(options) {
     return length;
   }
   function opener(create, and) {
-    return open;
-    function open(token) {
+    return open2;
+    function open2(token) {
       enter.call(this, create(token), token);
       if (and) and.call(this, token);
     }
@@ -67324,18 +67324,18 @@ function compiler(options) {
   }
   function exit3(token, onExitError) {
     const node2 = this.stack.pop();
-    const open = this.tokenStack.pop();
-    if (!open) {
+    const open2 = this.tokenStack.pop();
+    if (!open2) {
       throw new Error("Cannot close `" + token.type + "` (" + stringifyPosition({
         start: token.start,
         end: token.end
       }) + "): it\u2019s not open");
-    } else if (open[0].type !== token.type) {
+    } else if (open2[0].type !== token.type) {
       if (onExitError) {
-        onExitError.call(this, token, open[0]);
+        onExitError.call(this, token, open2[0]);
       } else {
-        const handler = open[1] || defaultOnError;
-        handler.call(this, token, open[0]);
+        const handler = open2[1] || defaultOnError;
+        handler.call(this, token, open2[0]);
       }
     }
     node2.position.end = point2(token.end);
@@ -71113,44 +71113,20 @@ stylesStripped, and archivePath.`
 
 // src/lib/stamp.ts
 import { existsSync as existsSync8, readFileSync as readFileSync3, realpathSync as realpathSync2 } from "node:fs";
-import { mkdir as mkdir4, readFile as readFile4, writeFile as writeFile4 } from "node:fs/promises";
-import { dirname as dirname3, join as join10 } from "node:path";
+import { mkdir as mkdir4, open, readFile as readFile4 } from "node:fs/promises";
+import { dirname as dirname3, join as join10, relative as relative3 } from "node:path";
 var SKELETON_DIRS = ["raw", "sources", "wiki", "assets"];
 var GITIGNORE_ENTRIES = [".claude/skills/", ".agents/skills/", ".glin/work/"];
 async function initKnowledgeBase(directory) {
   const root2 = resolveBaseDir(directory);
   const agentsPath = join10(root2, "AGENTS.md");
   const existing = existsSync8(agentsPath) ? await readFile4(agentsPath, "utf8") : void 0;
-  if (existing !== void 0) {
-    const found = findManagedBlock(existing);
-    if (found.ok) {
-      throw new Error(
-        `AGENTS.md already has a glin block in ${root2}; use glin upgrade to refresh tool-owned content.`
-      );
-    }
-    if (found.reason === "malformed") {
-      throw new Error(`AGENTS.md has a malformed glin block in ${root2}.`);
-    }
-  }
-  await mkdir4(root2, { recursive: true });
-  const created = [];
-  for (const dir of SKELETON_DIRS) {
-    await mkdir4(join10(root2, dir), { recursive: true });
-    created.push(`${dir}/`);
-  }
-  const rendered = renderStamp();
-  await writeFile4(
-    agentsPath,
-    existing === void 0 ? rendered.agentsFile : appendText(existing, rendered.block)
-  );
-  const stamped = ["AGENTS.md"];
-  const indexPath = join10(root2, "index.md");
-  if (!existsSync8(indexPath)) {
-    await writeFile4(indexPath, await readFile4(join10(SKILL_ROOT, "templates", "index.md")));
-    stamped.push("index.md");
-  }
-  stamped.push(...await stampSupportFiles(root2, rendered));
-  return { path: root2, created, stamped };
+  const changed = await stampKnowledgeBase(root2, existing, "init");
+  return {
+    path: root2,
+    created: changed.filter((path2) => SKELETON_DIRS.some((dir) => path2 === `${dir}/`)),
+    stamped: changed.filter((path2) => !path2.endsWith("/"))
+  };
 }
 function requireUpgradeable(directory) {
   const root2 = resolveBaseDir(directory);
@@ -71170,38 +71146,78 @@ async function upgradeKnowledgeBase(directory) {
   const root2 = requireUpgradeable(directory);
   const agentsPath = join10(root2, "AGENTS.md");
   const existing = await readFile4(agentsPath, "utf8");
-  const found = findManagedBlock(existing);
-  if (!found.ok) {
-    throw new Error(
-      found.reason === "malformed" ? `AGENTS.md has a malformed glin block in ${root2}.` : `AGENTS.md missing ${BEGIN_GLIN} \u2026 ${END_GLIN} markers; cannot upgrade managed block`
-    );
+  const refreshed = await stampKnowledgeBase(root2, existing, "upgrade");
+  return {
+    path: root2,
+    refreshed: refreshed.map((path2) => path2 === "AGENTS.md" ? "AGENTS.md (managed block)" : path2)
+  };
+}
+async function stampKnowledgeBase(root2, existing, command) {
+  const found = findManagedBlock(existing ?? "");
+  if (!found.ok && found.reason === "malformed") {
+    throw new Error(`AGENTS.md has a malformed glin block in ${root2}.`);
   }
   const rendered = renderStamp();
-  const next = existing.slice(0, found.start) + rendered.block + existing.slice(found.end);
-  const refreshed = [];
-  if (next !== existing) {
-    await writeFile4(agentsPath, next);
-    refreshed.push("AGENTS.md (managed block)");
-  }
-  refreshed.push(...await stampSupportFiles(root2, rendered));
-  return { path: root2, refreshed };
-}
-async function stampSupportFiles(root2, rendered) {
+  const agents = existing === void 0 ? rendered.agentsFile : found.ok ? existing.slice(0, found.start) + rendered.block + existing.slice(found.end) : appendText(existing, rendered.block);
   const changed = [];
-  const claudePath = join10(root2, "CLAUDE.md");
-  if (!sameFile(claudePath, join10(root2, "AGENTS.md"))) {
-    if (await appendMissingLines(claudePath, ["@AGENTS.md"])) changed.push("CLAUDE.md");
+  let pendingPath = root2;
+  async function ensureDirectory(path2) {
+    if (!existsSync8(path2)) await ensureDirectory(dirname3(path2));
+    pendingPath = path2;
+    const created = await mkdir4(path2, { recursive: true });
+    if (created !== void 0) changed.push(`${relative3(root2, path2) || "."}/`);
   }
-  if (await appendMissingLines(join10(root2, ".gitignore"), GITIGNORE_ENTRIES, gitignoreKey)) {
-    changed.push(".gitignore");
+  async function writeIfChanged(path2, content3) {
+    pendingPath = path2;
+    const previous3 = existsSync8(path2) ? await readFile4(path2, "utf8") : void 0;
+    if (previous3 === content3) return;
+    await ensureDirectory(dirname3(path2));
+    pendingPath = path2;
+    const file = await open(path2, "w");
+    changed.push(relative3(root2, path2));
+    try {
+      await file.writeFile(content3);
+    } finally {
+      await file.close();
+    }
   }
-  if (await writeIfChanged(join10(root2, ".claude", "agents", "glin-extractor.md"), rendered.claudeAgent)) {
-    changed.push(".claude/agents/glin-extractor.md");
+  async function appendMissingLines(path2, lines, key = (line) => line.trimEnd()) {
+    pendingPath = path2;
+    const previous3 = existsSync8(path2) ? await readFile4(path2, "utf8") : "";
+    const present = new Set(previous3.split(/\r?\n/).map(key));
+    const missing = lines.filter((line) => !present.has(key(line)));
+    if (missing.length === 0) return;
+    await writeIfChanged(path2, previous3 + (previous3 && !previous3.endsWith("\n") ? "\n" : "") + missing.join("\n") + "\n");
   }
-  if (await writeIfChanged(join10(root2, ".codex", "agents", "glin-extractor.toml"), rendered.codexAgent)) {
-    changed.push(".codex/agents/glin-extractor.toml");
+  try {
+    await writeIfChanged(join10(root2, ".claude", "agents", "glin-extractor.md"), rendered.claudeAgent);
+    await writeIfChanged(join10(root2, ".codex", "agents", "glin-extractor.toml"), rendered.codexAgent);
+    await writeIfChanged(join10(root2, "AGENTS.md"), agents);
+    const claudePath = join10(root2, "CLAUDE.md");
+    if (!sameFile(claudePath, join10(root2, "AGENTS.md"))) {
+      await appendMissingLines(claudePath, ["@AGENTS.md"]);
+    }
+    await appendMissingLines(join10(root2, ".gitignore"), GITIGNORE_ENTRIES, gitignoreKey);
+    if (command === "init") {
+      const indexPath = join10(root2, "index.md");
+      if (!existsSync8(indexPath)) {
+        await writeIfChanged(indexPath, await readFile4(join10(SKILL_ROOT, "templates", "index.md"), "utf8"));
+      }
+      for (const dir of SKELETON_DIRS) await ensureDirectory(join10(root2, dir));
+    }
+    return changed;
+  } catch (error) {
+    const failure = error;
+    const path2 = failure.path ?? pendingPath;
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Failed to stamp ${path2}: ${message}
+` + (changed.length > 0 ? `Already created or changed in ${root2}:
+${changed.map((path3) => `  ${path3}`).join("\n")}
+` : "Nothing was changed.\n") + `Fix access to ${path2}, then rerun glin ${command}.`,
+      { cause: error }
+    );
   }
-  return changed;
 }
 function sameFile(a2, b2) {
   try {
@@ -71213,29 +71229,14 @@ function sameFile(a2, b2) {
 function gitignoreKey(line) {
   return line.trim().replace(/^\/+/, "").replace(/\/+$/, "");
 }
-async function writeIfChanged(path2, content3) {
-  const existing = existsSync8(path2) ? await readFile4(path2, "utf8") : void 0;
-  if (existing === content3) return false;
-  await mkdir4(dirname3(path2), { recursive: true });
-  await writeFile4(path2, content3);
-  return true;
-}
-async function appendMissingLines(path2, lines, key = (line) => line.trimEnd()) {
-  const existing = existsSync8(path2) ? await readFile4(path2, "utf8") : "";
-  const present = new Set(existing.split(/\r?\n/).map(key));
-  const missing = lines.filter((line) => !present.has(key(line)));
-  if (missing.length === 0) return false;
-  await writeFile4(path2, existing + (existing && !existing.endsWith("\n") ? "\n" : "") + missing.join("\n") + "\n");
-  return true;
-}
 function appendText(existing, text5) {
   return existing + (existing && !existing.endsWith("\n") ? "\n" : "") + "\n" + text5 + "\n";
 }
 
 // src/commands/init.ts
 function registerInitCommand(program3) {
-  program3.command("init").summary("Initialize a new knowledge base").description(
-    `Initialize a new knowledge base at the given directory (default: cwd).
+  program3.command("init").summary("Initialize or complete a knowledge base").description(
+    `Initialize or complete a knowledge base at the given directory (default: cwd).
 
 Creates raw/ sources/ wiki/ assets/, index.md, AGENTS.md with a versioned
 glin-managed block, a CLAUDE.md import, .claude/agents/glin-extractor.md (Haiku),
@@ -71244,15 +71245,19 @@ and skill/work-directory .gitignore entries.
 Existing index.md and human instructions are preserved.
 Does not install the glin skill and does not stamp harness permission settings.
 
-Refuses if AGENTS.md already has a glin block \u2014 use glin upgrade to refresh it.
+Safe to rerun: refreshes an existing managed block and fills in missing files.
+Writes harness agent definitions first. Malformed glin blocks still fail.
+If a write fails, fix access to the reported path, then rerun glin init.
 Does not run git init. AGENTS.md placeholders are left for you to fill in.`
   ).argument("[directory]", "Target directory", ".").action(async (directory) => {
     try {
       const result = await initKnowledgeBase(directory);
       const scriptWarning = runningScriptWarning(result.path);
       if (scriptWarning) console.error(scriptWarning);
-      console.error(`glin init: created knowledge base at ${result.path}`);
-      console.error(`glin init: wrote ${result.stamped.join(", ")}`);
+      console.error(`glin init: initialized knowledge base at ${result.path}`);
+      if (result.stamped.length > 0) {
+        console.error(`glin init: wrote ${result.stamped.join(", ")}`);
+      }
       console.error(`Edit AGENTS.md to describe your knowledge base`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown init error";
@@ -71361,7 +71366,7 @@ title) goes to stderr.`
 
 // src/lib/reindex.ts
 import { existsSync as existsSync9 } from "node:fs";
-import { readdir as readdir3, readFile as readFile5, unlink, writeFile as writeFile5 } from "node:fs/promises";
+import { readdir as readdir3, readFile as readFile5, unlink, writeFile as writeFile4 } from "node:fs/promises";
 import { join as join11 } from "node:path";
 async function reindex(options = {}) {
   const root2 = requireBaseDir(options.baseDir);
@@ -71426,7 +71431,7 @@ async function reindexDir(absDir, relDir, opts) {
     }
     return { written, lead };
   }
-  await writeFile5(indexPath, body);
+  await writeFile4(indexPath, body);
   written.push(relDir ? `${relDir}/index.md` : "index.md");
   return { written, lead };
 }

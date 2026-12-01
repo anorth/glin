@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, open, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,12 +8,20 @@ import { GLIN_COMMAND } from "./stamp-render.js";
 import { initKnowledgeBase, upgradeKnowledgeBase } from "./stamp.js";
 import { GLIN_VERSION } from "./version.js";
 
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, mkdir: vi.fn(actual.mkdir), open: vi.fn(actual.open) };
+});
+
 let root: string;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "glin-stamp-"));
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  vi.mocked(mkdir).mockImplementation(actual.mkdir);
+  vi.mocked(open).mockImplementation(actual.open);
   await rm(root, { recursive: true, force: true });
 });
 
@@ -55,7 +63,7 @@ describe("stamping", () => {
     }
     expect(await readFile(join(root, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
     expect(await readFile(join(root, ".gitignore"), "utf8")).toBe(".claude/skills/\n.agents/skills/\n.glin/work/\n");
-    await expect(initKnowledgeBase(root)).rejects.toThrow(/glin upgrade/);
+    expect(await initKnowledgeBase(root)).toEqual({ path: root, created: [], stamped: [] });
     expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe(agents);
   });
 
@@ -79,6 +87,121 @@ describe("stamping", () => {
     } finally {
       await rm(linked, { recursive: true, force: true });
     }
+  });
+
+  it("complete a partial init", async () => {
+    await writeFile(join(root, ".codex"), "Blocked directory");
+    await expect(initKnowledgeBase(root)).rejects.toThrow(
+      new RegExp(`Failed to stamp .*\\.codex.*\\nAlready created or changed`),
+    );
+    await expect(initKnowledgeBase(root)).rejects.toThrow(/Nothing was changed\.\nFix access to .*then rerun glin init\./);
+    expect((await readdir(root)).sort()).toEqual([".claude", ".codex"]);
+    await rm(join(root, ".codex"));
+    await initKnowledgeBase(root);
+    const clean = await mkdtemp(join(tmpdir(), "glin-stamp-clean-"));
+    try {
+      await initKnowledgeBase(clean);
+      const paths = (await readdir(clean, { recursive: true })).sort();
+      expect((await readdir(root, { recursive: true })).sort()).toEqual(paths);
+      for (const path of paths) {
+        if (!(await stat(join(clean, path))).isFile()) continue;
+        expect(await readFile(join(root, path))).toEqual(await readFile(join(clean, path)));
+      }
+    } finally {
+      await rm(clean, { recursive: true, force: true });
+    }
+  });
+
+  it("partial directory creation", async () => {
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    vi.mocked(mkdir).mockImplementation(async (path, options) => {
+      if (path === join(root, ".claude", "agents")) {
+        await actual.mkdir(join(root, ".claude"), { recursive: true });
+        throw Object.assign(new Error("EACCES: injected denial"), { code: "EACCES", path });
+      }
+      return actual.mkdir(path, options);
+    });
+    await expect(initKnowledgeBase(root)).rejects.toThrow(/Already created or changed[^]* {2}\.claude\/\nFix access to .*rerun glin init/);
+    expect(await readdir(root)).toEqual([".claude"]);
+  });
+
+  it.each(["new", "existing"])("partial file write (%s)", async (state) => {
+    const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    await mkdir(join(root, ".claude", "agents"), { recursive: true });
+    if (state === "existing") await writeFile(join(root, ".claude", "agents", "glin-extractor.md"), "Old extractor");
+    vi.mocked(open).mockImplementationOnce(async (path, flags, mode) => {
+      const file = await actual.open(path, flags, mode);
+      vi.spyOn(file, "writeFile").mockRejectedValueOnce(new Error("ENOSPC: injected full disk"));
+      return file;
+    });
+    await expect(initKnowledgeBase(root)).rejects.toThrow(/ENOSPC[^]*Already created or changed[^]* {2}\.claude\/agents\/glin-extractor\.md\nFix access to .*glin-extractor\.md, then rerun glin init/);
+    expect(await readFile(join(root, ".claude", "agents", "glin-extractor.md"), "utf8")).toBe("");
+    await initKnowledgeBase(root);
+    expect(await readFile(join(root, ".claude", "agents", "glin-extractor.md"), "utf8")).toContain("model: haiku");
+  });
+
+  it("first harness failure", async () => {
+    await writeFile(join(root, ".claude"), "Blocked directory");
+    await expect(initKnowledgeBase(root)).rejects.toThrow(/Nothing was changed\.\nFix access to .*then rerun glin init\./);
+    expect(await readdir(root)).toEqual([".claude"]);
+  });
+
+  it("rerun with human content", async () => {
+    await writeFile(join(root, "AGENTS.md"), "Human header\n");
+    await writeFile(join(root, "CLAUDE.md"), "Human Claude\n");
+    await writeFile(join(root, "index.md"), "Human index\n");
+    await initKnowledgeBase(root);
+    const agents = await readFile(join(root, "AGENTS.md"), "utf8") + "Human footer\n";
+    await writeFile(join(root, "AGENTS.md"), agents);
+    const claude = await readFile(join(root, "CLAUDE.md"), "utf8");
+    await initKnowledgeBase(root);
+    expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe(agents);
+    expect(await readFile(join(root, "CLAUDE.md"), "utf8")).toBe(claude);
+    expect(await readFile(join(root, "index.md"), "utf8")).toBe("Human index\n");
+    await writeFile(join(root, "AGENTS.md"), agents.replace(/<!-- BEGIN GLIN -->[\s\S]*<!-- END GLIN -->/, `${BEGIN_GLIN}\nold\n${END_GLIN}`));
+    await rm(join(root, "raw"), { recursive: true });
+    await rm(join(root, "CLAUDE.md"));
+    await rm(join(root, ".gitignore"));
+    await writeFile(join(root, ".claude", "agents", "glin-extractor.md"), "Old extractor");
+    await writeFile(join(root, ".codex", "agents", "glin-extractor.toml"), "Old extractor");
+    await initKnowledgeBase(root);
+    expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe(agents);
+    expect(await readFile(join(root, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
+    expect(await readFile(join(root, ".gitignore"), "utf8")).toContain(".glin/work/");
+    expect(await readFile(join(root, ".claude", "agents", "glin-extractor.md"), "utf8")).toContain("model: haiku");
+    expect(await readFile(join(root, ".codex", "agents", "glin-extractor.toml"), "utf8")).toContain("developer_instructions");
+    expect(await readdir(root)).toContain("raw");
+  });
+
+  it("late init failure", async () => {
+    await mkdir(join(root, "CLAUDE.md"));
+    let message = "";
+    try {
+      await initKnowledgeBase(root);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain(join(root, "CLAUDE.md"));
+    for (const path of [".claude/", ".claude/agents/", ".claude/agents/glin-extractor.md", ".codex/", ".codex/agents/", ".codex/agents/glin-extractor.toml", "AGENTS.md"]) {
+      expect(message).toContain(`  ${path}\n`);
+    }
+    expect(message).toContain("rerun glin init");
+    await rm(join(root, "CLAUDE.md"), { recursive: true });
+    await initKnowledgeBase(root);
+    expect(await readFile(join(root, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
+  });
+
+  it("upgrade failure report", async () => {
+    await initKnowledgeBase(root);
+    await writeFile(join(root, ".claude", "agents", "glin-extractor.md"), "Old extractor");
+    await rm(join(root, ".codex"), { recursive: true });
+    await writeFile(join(root, ".codex"), "Blocked directory");
+    const agents = await readFile(join(root, "AGENTS.md"), "utf8");
+    await expect(upgradeKnowledgeBase(root)).rejects.toThrow(/Already created or changed[^]* {2}\.claude\/agents\/glin-extractor\.md\nFix access to .*then rerun glin upgrade\./);
+    expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe(agents);
+    await rm(join(root, ".codex"));
+    await upgradeKnowledgeBase(root);
+    expect(await readFile(join(root, ".codex", "agents", "glin-extractor.toml"), "utf8")).toContain("developer_instructions");
   });
 
   it("refresh only managed content", async () => {
