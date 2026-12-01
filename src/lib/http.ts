@@ -1,6 +1,6 @@
-import pkg from "../../package.json" with { type: "json" };
+import { GLIN_VERSION } from "./version.js";
 
-export const GLIN_USER_AGENT = `glin/${pkg.version}`;
+export const GLIN_USER_AGENT = `glin/${GLIN_VERSION}`;
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 

@@ -6,40 +6,34 @@
   "bin": {
     "glin": "./skills/glin/scripts/glin.mjs"
   },
-  "files": [
-    "skills/glin"
-  ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "node scripts/build.mjs --watch",
     "lint": "eslint .",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build",
-    "check-bundle": "npm run build && git ls-files --error-unmatch -- skills/glin/scripts/glin.mjs && git diff --exit-code -- skills/glin/scripts/glin.mjs"
+    "check-bundle": "npm run build && git ls-files --error-unmatch -- skills/glin/scripts/glin.mjs && git diff --exit-code -- skills/glin/scripts/glin.mjs && node skills/glin/scripts/glin.mjs --help"
   },
   "engines": {
     "node": ">=22.19.0"
   },
   "license": "MIT",
-  "dependencies": {
+  "devDependencies": {
+    "@eslint/js": "^9.30.0",
+    "@types/node": "^22.0.0",
     "commander": "^14.0.0",
+    "esbuild": "0.28.2",
+    "eslint": "^9.30.0",
     "node-html-parser": "^8.0.4",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "remark-stringify": "^11.0.0",
+    "typescript": "^5.8.0",
+    "typescript-eslint": "^8.35.0",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.1.0",
     "unpdf": "^1.8.1",
+    "vitest": "^3.2.6",
     "yaml": "^2.9.0"
-  },
-  "devDependencies": {
-    "@eslint/js": "^9.30.0",
-    "@types/node": "^22.0.0",
-    "esbuild": "^0.28.2",
-    "eslint": "^9.30.0",
-    "typescript": "^5.8.0",
-    "typescript-eslint": "^8.35.0",
-    "vitest": "^3.2.6"
   }
 }

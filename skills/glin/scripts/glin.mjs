@@ -53508,10 +53508,10 @@ var require_helpers = __commonJS({
         return !arr.includes(node2, i2 + 1);
       });
       nodes.sort(function(a2, b2) {
-        var relative4 = compareDocumentPosition(a2, b2);
-        if (relative4 & DocumentPosition.PRECEDING) {
+        var relative3 = compareDocumentPosition(a2, b2);
+        if (relative3 & DocumentPosition.PRECEDING) {
           return -1;
-        } else if (relative4 & DocumentPosition.FOLLOWING) {
+        } else if (relative3 & DocumentPosition.FOLLOWING) {
           return 1;
         }
         return 0;
@@ -56959,59 +56959,12 @@ var {
   Help
 } = import_index.default;
 
-// package.json
-var package_default = {
-  name: "glin",
-  version: "0.1.0",
-  description: "CLI for building local, LLM-curated knowledge bases",
-  type: "module",
-  bin: {
-    glin: "./skills/glin/scripts/glin.mjs"
-  },
-  files: [
-    "skills/glin"
-  ],
-  scripts: {
-    build: "node scripts/build.mjs",
-    dev: "node scripts/build.mjs --watch",
-    lint: "eslint .",
-    test: "vitest run",
-    typecheck: "tsc --noEmit",
-    prepublishOnly: "npm run build",
-    "check-bundle": "npm run build && git ls-files --error-unmatch -- skills/glin/scripts/glin.mjs && git diff --exit-code -- skills/glin/scripts/glin.mjs"
-  },
-  engines: {
-    node: ">=22.19.0"
-  },
-  license: "MIT",
-  dependencies: {
-    commander: "^14.0.0",
-    "node-html-parser": "^8.0.4",
-    "remark-gfm": "^4.0.1",
-    "remark-parse": "^11.0.0",
-    "remark-stringify": "^11.0.0",
-    unified: "^11.0.5",
-    "unist-util-visit": "^5.1.0",
-    unpdf: "^1.8.1",
-    yaml: "^2.9.0"
-  },
-  devDependencies: {
-    "@eslint/js": "^9.30.0",
-    "@types/node": "^22.0.0",
-    esbuild: "^0.28.2",
-    eslint: "^9.30.0",
-    typescript: "^5.8.0",
-    "typescript-eslint": "^8.35.0",
-    vitest: "^3.2.6"
-  }
-};
-
 // src/lib/extract.ts
 import { spawn } from "node:child_process";
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 import { existsSync as existsSync6 } from "node:fs";
 import { mkdir as mkdir2, readFile as readFile3, readdir as readdir2, rm, writeFile as writeFile2 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname2, isAbsolute as isAbsolute2, join as join7, relative as relative2, resolve as resolve3 } from "node:path";
+import { basename as basename2, dirname as dirname2, isAbsolute as isAbsolute2, join as join8, relative as relative2, resolve as resolve3 } from "node:path";
 
 // src/lib/assets.ts
 import { existsSync as existsSync2 } from "node:fs";
@@ -62225,10 +62178,10 @@ function resolveAll(constructs2, events, context) {
   const called = [];
   let index2 = -1;
   while (++index2 < constructs2.length) {
-    const resolve4 = constructs2[index2].resolveAll;
-    if (resolve4 && !called.includes(resolve4)) {
-      events = resolve4(events, context);
-      called.push(resolve4);
+    const resolve5 = constructs2[index2].resolveAll;
+    if (resolve5 && !called.includes(resolve5)) {
+      events = resolve5(events, context);
+      called.push(resolve5);
     }
   }
   return events;
@@ -68189,9 +68142,9 @@ var VFile = class {
    * @returns {undefined}
    *   Nothing.
    */
-  set dirname(dirname3) {
+  set dirname(dirname4) {
     assertPath(this.basename, "dirname");
-    this.path = default2.join(dirname3 || "", this.basename);
+    this.path = default2.join(dirname4 || "", this.basename);
   }
   /**
    * Get the extname (including dot) (example: `'.js'`).
@@ -68790,7 +68743,7 @@ var Processor = class _Processor extends CallableInstance {
     assertParser("process", this.parser || this.Parser);
     assertCompiler("process", this.compiler || this.Compiler);
     return done ? executor(void 0, done) : new Promise(executor);
-    function executor(resolve4, reject) {
+    function executor(resolve5, reject) {
       const realFile = vfile(file);
       const parseTree = (
         /** @type {HeadTree extends undefined ? Node : HeadTree} */
@@ -68821,8 +68774,8 @@ var Processor = class _Processor extends CallableInstance {
       function realDone(error, file2) {
         if (error || !file2) {
           reject(error);
-        } else if (resolve4) {
-          resolve4(file2);
+        } else if (resolve5) {
+          resolve5(file2);
         } else {
           ok(done, "`done` is defined if `resolve` is not");
           done(void 0, file2);
@@ -68924,7 +68877,7 @@ var Processor = class _Processor extends CallableInstance {
       file = void 0;
     }
     return done ? executor(void 0, done) : new Promise(executor);
-    function executor(resolve4, reject) {
+    function executor(resolve5, reject) {
       ok(
         typeof file !== "function",
         "`file` can\u2019t be a `done` anymore, we checked"
@@ -68938,8 +68891,8 @@ var Processor = class _Processor extends CallableInstance {
         );
         if (error) {
           reject(error);
-        } else if (resolve4) {
-          resolve4(resultingTree);
+        } else if (resolve5) {
+          resolve5(resultingTree);
         } else {
           ok(done, "`done` is defined if `resolve` is not");
           done(void 0, resultingTree, file2);
@@ -69490,46 +69443,157 @@ function asMap(value) {
 }
 
 // src/lib/kb.ts
-import { existsSync as existsSync4, readFileSync } from "node:fs";
-import { join as join5, resolve as resolve2 } from "node:path";
+import { existsSync as existsSync5, readFileSync as readFileSync2 } from "node:fs";
+import { join as join7, resolve as resolve2 } from "node:path";
+
+// src/lib/markers.ts
 var BEGIN_GLIN = "<!-- BEGIN GLIN -->";
 var END_GLIN = "<!-- END GLIN -->";
-function resolveBaseDir(baseDir, warn2 = true) {
-  const root2 = baseDir ? resolve2(process.cwd(), baseDir) : process.cwd();
-  const agentsPath = join5(root2, "AGENTS.md");
-  if (warn2 && existsSync4(agentsPath)) {
-    const agents = readFileSync(agentsPath, "utf8");
-    const start = agents.indexOf(BEGIN_GLIN);
-    const end = agents.indexOf(END_GLIN);
-    if (start !== -1 && end > start) {
-      const version = agents.slice(start, end).match(/<!-- glin-version: (\d+\.\d+\.\d+) -->/)?.[1];
-      const current = package_default.version.split(".").map(Number);
-      const stamped = (version ?? "0.0.0").split(".").map(Number);
-      const difference = stamped.findIndex((part, i2) => part !== current[i2]);
-      if (!version || difference !== -1 && stamped[difference] < current[difference]) {
-        console.error(`glin: this KB was stamped by glin ${version ?? "unversioned"}; run glin upgrade`);
-      }
+function findManagedBlock(text5) {
+  const start = text5.indexOf(BEGIN_GLIN);
+  const endMarker = text5.indexOf(END_GLIN);
+  if (start === -1 && endMarker === -1) return { ok: false, reason: "absent" };
+  if (start === -1 || endMarker === -1 || endMarker < start) return { ok: false, reason: "malformed" };
+  const end = endMarker + END_GLIN.length;
+  return { ok: true, start, end, block: text5.slice(start, end) };
+}
+
+// src/lib/stamp-render.ts
+import { createHash as createHash2 } from "node:crypto";
+import { readFileSync, realpathSync } from "node:fs";
+import { join as join6 } from "node:path";
+
+// src/lib/paths.ts
+import { existsSync as existsSync4 } from "node:fs";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { dirname, join as join5 } from "node:path";
+var moduleDir = dirname(fileURLToPath2(import.meta.url));
+var SKILL_ROOT = existsSync4(join5(moduleDir, "..", "SKILL.md")) ? join5(moduleDir, "..") : join5(moduleDir, "..", "..", "skills", "glin");
+
+// src/lib/version.ts
+var GLIN_VERSION = "0.1.0";
+
+// src/lib/stamp-render.ts
+var INSTALLED_GLIN_SCRIPT = ".agents/skills/glin/scripts/glin.mjs";
+var GLIN_COMMAND = `node ${INSTALLED_GLIN_SCRIPT}`;
+var EXTRACTOR_NAME = "glin-extractor";
+var EXTRACTOR_DESCRIPTION = "Extract one archived HTML article or PDF faithfully into a glin source node.";
+var CLAUDE_FILE_TOOLS = "Use the Read and Write tools for files. Use Bash only to invoke the glin script.";
+var CODEX_FILE_TOOLS = "Read files with chunked shell reads. Write them with apply_patch, or with the shell when apply_patch cannot express the write.";
+var STAMP_PLACEHOLDER = "stamp";
+function renderStamp() {
+  const agentsTemplate = readFileSync(join6(SKILL_ROOT, "templates", "agents-md.md"), "utf8");
+  const claudeBody = extractorBody(CLAUDE_FILE_TOOLS);
+  const codexBody = extractorBody(CODEX_FILE_TOOLS);
+  const claudeAgent = claudeAgentFile(claudeBody);
+  const codexAgent = codexAgentFile(codexBody);
+  const hashedBlock = managedBlock(fillAgents(agentsTemplate, STAMP_PLACEHOLDER));
+  const hash = createHash2("sha256").update(hashedBlock).update("\0").update(claudeAgent).update("\0").update(codexAgent).digest("hex").slice(0, 12);
+  const agentsFile = fillAgents(agentsTemplate, hash);
+  return { agentsFile, block: managedBlock(agentsFile), claudeAgent, codexAgent, hash };
+}
+function fillAgents(template, stamp) {
+  return template.replaceAll("{{GLIN_VERSION}}", GLIN_VERSION).replaceAll("{{GLIN_STAMP}}", stamp).replaceAll("{{GLIN_COMMAND}}", () => GLIN_COMMAND);
+}
+function managedBlock(text5) {
+  const found = findManagedBlock(text5);
+  if (!found.ok) throw new Error("agents-md.md template has a malformed glin block");
+  return found.block;
+}
+function extractorBody(fileTools) {
+  const wrapper = readFileSync(join6(SKILL_ROOT, "templates", "extractor.md"), "utf8");
+  const html2 = readFileSync(join6(SKILL_ROOT, "prompts", "extract-html.md"), "utf8").trimEnd();
+  const pdf = readFileSync(join6(SKILL_ROOT, "prompts", "extract-pdf.md"), "utf8").trimEnd();
+  const summary = readFileSync(join6(SKILL_ROOT, "prompts", "summary.md"), "utf8").trimEnd();
+  return wrapper.replaceAll("{{GLIN_COMMAND}}", () => GLIN_COMMAND).replaceAll("{{EXTRACT_HTML}}", () => html2).replaceAll("{{EXTRACT_PDF}}", () => pdf).replaceAll("{{SUMMARY}}", () => summary).replaceAll("{{FILE_TOOLS}}", () => fileTools);
+}
+function claudeAgentFile(body) {
+  return [
+    "---",
+    `name: ${EXTRACTOR_NAME}`,
+    `description: ${EXTRACTOR_DESCRIPTION}`,
+    "model: haiku",
+    "tools: Read, Write, Bash",
+    "---",
+    "",
+    body
+  ].join("\n");
+}
+function codexAgentFile(body) {
+  return [
+    `name = ${JSON.stringify(EXTRACTOR_NAME)}`,
+    `description = ${JSON.stringify(EXTRACTOR_DESCRIPTION)}`,
+    'model = "gpt-6-luna"',
+    'model_reasoning_effort = "high"',
+    `developer_instructions = ${tomlMultilineBasic(body)}`,
+    ""
+  ].join("\n");
+}
+function tomlMultilineBasic(value) {
+  let escaped = "";
+  for (const char of value.replaceAll("\\", "\\\\")) {
+    const code3 = char.codePointAt(0) ?? 0;
+    if (code3 <= 8 || code3 >= 11 && code3 <= 31 || code3 === 127) {
+      escaped += `\\u${code3.toString(16).padStart(4, "0")}`;
+    } else {
+      escaped += char;
     }
   }
-  return root2;
+  return `"""
+${escaped.replaceAll('"""', '""\\"')}"""`;
 }
-function requireBaseDir(baseDir, warn2 = true) {
-  const root2 = resolveBaseDir(baseDir, warn2);
-  const rawDir = join5(root2, "raw");
-  if (!existsSync4(rawDir)) {
+function runningScriptWarning(root2) {
+  const expected = join6(root2, INSTALLED_GLIN_SCRIPT);
+  let actual;
+  try {
+    actual = realpathSync(process.argv[1]);
+  } catch {
+    actual = process.argv[1] ?? "(unknown)";
+  }
+  try {
+    if (actual === realpathSync(expected)) return void 0;
+  } catch {
+  }
+  return `glin: running ${actual}, not ${expected}; stamped paths assume the installed skill`;
+}
+
+// src/lib/kb.ts
+function resolveBaseDir(baseDir) {
+  return baseDir ? resolve2(process.cwd(), baseDir) : process.cwd();
+}
+function checkStamp(root2) {
+  const agentsPath = join7(root2, "AGENTS.md");
+  if (!existsSync5(agentsPath)) return void 0;
+  const found = findManagedBlock(readFileSync2(agentsPath, "utf8"));
+  if (!found.ok) return void 0;
+  const marker = found.block.match(/<!-- glin-version: (\d+\.\d+\.\d+)(?: ([0-9a-f]{12}))? -->/);
+  const version = marker?.[1];
+  const stampedHash = marker?.[2];
+  if (versionIsOlder(version)) {
+    return `glin: this KB was stamped by glin ${version ?? "unversioned"}; run glin upgrade`;
+  }
+  if (stampedHash !== renderStamp().hash) {
+    return "glin: this KB's stamped files differ from this glin; run glin upgrade";
+  }
+  return void 0;
+}
+function versionIsOlder(version) {
+  if (!version) return true;
+  const current = GLIN_VERSION.split(".").map(Number);
+  const stamped = version.split(".").map(Number);
+  const difference = stamped.findIndex((part, i2) => part !== current[i2]);
+  return difference !== -1 && stamped[difference] < current[difference];
+}
+function requireBaseDir(baseDir) {
+  const root2 = resolveBaseDir(baseDir);
+  const rawDir = join7(root2, "raw");
+  if (!existsSync5(rawDir)) {
     throw new Error(
       `Not a knowledge base: raw/ directory not found in ${root2}. Pass --base-dir or run from the KB root.`
     );
   }
   return root2;
 }
-
-// src/lib/paths.ts
-import { existsSync as existsSync5 } from "node:fs";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { dirname, join as join6 } from "node:path";
-var moduleDir = dirname(fileURLToPath2(import.meta.url));
-var SKILL_ROOT = existsSync5(join6(moduleDir, "..", "SKILL.md")) ? join6(moduleDir, "..") : join6(moduleDir, "..", "..", "skills", "glin");
 
 // node_modules/unpdf/dist/index.mjs
 function polyfillDOMMatrix2() {
@@ -69683,7 +69747,7 @@ async function inspectExtractArchive(kbRoot, archive, output) {
   if (!archivePath || !outputPath) {
     throw new Error("Extraction path escapes KB root.");
   }
-  const metaPath = join7(archivePath, "meta.json");
+  const metaPath = join8(archivePath, "meta.json");
   const meta = await readJsonFile(
     metaPath,
     `meta.json not found in ${archiveRel}`,
@@ -69693,8 +69757,8 @@ async function inspectExtractArchive(kbRoot, archive, output) {
     throw new Error(`meta.json in ${archiveRel} is not a JSON object.`);
   }
   requireArchiveMeta(meta, archiveRel);
-  const hasHtml = existsSync6(join7(archivePath, "index.html"));
-  const hasPdf = existsSync6(join7(archivePath, "document.pdf"));
+  const hasHtml = existsSync6(join8(archivePath, "index.html"));
+  const hasPdf = existsSync6(join8(archivePath, "document.pdf"));
   if (!hasHtml && !hasPdf) {
     throw new Error(`Archive incomplete (need index.html or document.pdf): ${archiveRel}`);
   }
@@ -69709,9 +69773,9 @@ async function inspectExtractArchive(kbRoot, archive, output) {
 }
 async function readExtractInput(archive) {
   if (archive.kind === "html") {
-    return readFile3(join7(archive.archivePath, "index.html"), "utf8");
+    return readFile3(join8(archive.archivePath, "index.html"), "utf8");
   }
-  const text5 = await extractPdfText(new Uint8Array(await readFile3(join7(archive.archivePath, "document.pdf"))));
+  const text5 = await extractPdfText(new Uint8Array(await readFile3(join8(archive.archivePath, "document.pdf"))));
   if (!text5) {
     throw new Error(`PDF text extraction produced no text: ${archive.archiveRel}/document.pdf`);
   }
@@ -69721,18 +69785,18 @@ async function prepareExtract(options) {
   const kbRoot = requireBaseDir(options.baseDir);
   const archive = await inspectExtractArchive(kbRoot, options.archive, options.output);
   const input = await readExtractInput(archive);
-  const hash = createHash2("sha256").update(archive.archiveRel).digest("hex").slice(0, 16);
+  const hash = createHash3("sha256").update(archive.archiveRel).digest("hex").slice(0, 16);
   const slug = basename2(archive.archivePath).replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 40);
   const workDir = `.glin/work/${slug}-${hash}`;
-  const workPath = join7(kbRoot, workDir);
+  const workPath = join8(kbRoot, workDir);
   const inputPath = `${workDir}/input.${archive.kind === "html" ? "html" : "txt"}`;
   await rm(workPath, { recursive: true, force: true });
   await mkdir2(workPath, { recursive: true });
   await writeFile2(
-    join7(workPath, "job.json"),
+    join8(workPath, "job.json"),
     JSON.stringify({ archive: archive.archiveRel, output: archive.outputRel })
   );
-  await writeFile2(join7(kbRoot, inputPath), input);
+  await writeFile2(join8(kbRoot, inputPath), input);
   return {
     workDir,
     input: inputPath,
@@ -69743,7 +69807,7 @@ async function prepareExtract(options) {
   };
 }
 async function finishExtract(options) {
-  const kbRoot = requireBaseDir(options.baseDir, options.warnStamp !== false);
+  const kbRoot = requireBaseDir(options.baseDir);
   const normalized = normalizeKbRelative(options.workDir);
   const workPath = normalized && resolveWithinKb(kbRoot, normalized);
   if (!workPath || !/^\.glin\/work\/[^/]+$/.test(relative2(kbRoot, workPath).replaceAll("\\", "/"))) {
@@ -69751,7 +69815,7 @@ async function finishExtract(options) {
   }
   const workRel = relative2(kbRoot, workPath).replaceAll("\\", "/");
   const jobText = await readTextFile(
-    join7(workPath, "job.json"),
+    join8(workPath, "job.json"),
     `job.json not found in ${workRel}; prepare this archive again`
   );
   const job = parseJsonText(jobText, `job.json in ${workRel} is not valid JSON.`);
@@ -69760,11 +69824,11 @@ async function finishExtract(options) {
   }
   const archive = await inspectExtractArchive(kbRoot, job.archive, job.output);
   const body = await readTextFile(
-    join7(workPath, "body.md"),
+    join8(workPath, "body.md"),
     `body.md not found in ${workRel}; write it before finish`
   );
   const fieldsText = await readTextFile(
-    join7(workPath, "fields.json"),
+    join8(workPath, "fields.json"),
     `fields.json not found in ${workRel}; write it before finish`
   );
   assertFieldsJson(fieldsText, `fields.json in ${workRel} is not valid JSON.`);
@@ -69774,13 +69838,13 @@ async function finishExtract(options) {
 }
 async function runExtract(options) {
   const model = options.model?.trim() || DEFAULT_EXTRACT_MODEL;
-  const prepared = await prepareExtract(options);
-  const kbRoot = resolve3(options.baseDir ?? process.cwd());
+  const kbRoot = requireBaseDir(options.baseDir);
+  const prepared = await prepareExtract({ archive: options.archive, output: options.output, baseDir: kbRoot });
   try {
-    const input = await readFile3(join7(kbRoot, prepared.input), "utf8");
+    const input = await readFile3(join8(kbRoot, prepared.input), "utf8");
     const isPdf = prepared.kind === "pdf";
     const extractPrompt = await readFile3(
-      join7(SKILL_ROOT, "prompts", isPdf ? "extract-pdf.md" : "extract-html.md"),
+      join8(SKILL_ROOT, "prompts", isPdf ? "extract-pdf.md" : "extract-html.md"),
       "utf8"
     );
     const body = (await piPrint({
@@ -69803,8 +69867,8 @@ async function runExtract(options) {
       const preview = body.length > 200 ? `${body.slice(0, 200)}\u2026` : body;
       throw new Error(`pi extraction has no leading H1. Model reply: ${preview}`);
     }
-    await writeFile2(join7(kbRoot, prepared.body), body);
-    const summaryPrompt = await readFile3(join7(SKILL_ROOT, "prompts", "summary.md"), "utf8");
+    await writeFile2(join8(kbRoot, prepared.body), body);
+    const summaryPrompt = await readFile3(join8(SKILL_ROOT, "prompts", "summary.md"), "utf8");
     const fields = await piPrint({
       model,
       cwd: kbRoot,
@@ -69819,8 +69883,8 @@ async function runExtract(options) {
     if (!fields.trim()) {
       throw new Error("pi returned an empty summary.");
     }
-    await writeFile2(join7(kbRoot, prepared.fields), fields);
-    return await finishExtract({ workDir: prepared.workDir, baseDir: options.baseDir, warnStamp: false });
+    await writeFile2(join8(kbRoot, prepared.fields), fields);
+    return await finishExtract({ workDir: prepared.workDir, baseDir: kbRoot });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`${message}
@@ -69939,7 +70003,7 @@ async function directoryOutputRel(archive, title) {
   if (existsSync6(dirPath)) {
     for (const entry of await readdir2(dirPath, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-      const { data } = parseFrontmatter(await readFile3(join7(dirPath, entry.name), "utf8"));
+      const { data } = parseFrontmatter(await readFile3(join8(dirPath, entry.name), "utf8"));
       if (rawMatchesArchive(archive, data.raw)) matches.push(entry.name);
     }
   }
@@ -70177,13 +70241,13 @@ function registerExtractCommand(program3) {
 import { randomBytes } from "node:crypto";
 import { existsSync as existsSync7 } from "node:fs";
 import { mkdir as mkdir3, rename, rm as rm2, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 
 // src/lib/html.ts
 var import_node_html_parser = __toESM(require_dist2(), 1);
 
 // src/lib/http.ts
-var GLIN_USER_AGENT = `glin/${package_default.version}`;
+var GLIN_USER_AGENT = `glin/${GLIN_VERSION}`;
 var DEFAULT_TIMEOUT_MS = 3e4;
 var ACCEPT_HTML = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8";
 var ACCEPT_IMAGE = "image/*,*/*;q=0.8";
@@ -70783,9 +70847,9 @@ async function archivePdf(options) {
     if (filename) {
       meta.filename = filename;
     }
-    await writeFile3(join8(stagingPath, "document.pdf"), options.response.body);
+    await writeFile3(join9(stagingPath, "document.pdf"), options.response.body);
     await writeFile3(
-      join8(stagingPath, "meta.json"),
+      join9(stagingPath, "meta.json"),
       `${JSON.stringify(meta, null, 2)}
 `,
       "utf8"
@@ -70811,8 +70875,8 @@ async function archiveHtml(options) {
   }
   const stagingPath = `${archiveAbs}.tmp-${randomBytes(4).toString("hex")}`;
   try {
-    await mkdir3(join8(stagingPath, "images"), { recursive: true });
-    await mkdir3(join8(stagingPath, "styles"), { recursive: true });
+    await mkdir3(join9(stagingPath, "images"), { recursive: true });
+    await mkdir3(join9(stagingPath, "styles"), { recursive: true });
     const downloaded = /* @__PURE__ */ new Map();
     const imageConfig = {
       subdir: "images",
@@ -70873,9 +70937,9 @@ async function archiveHtml(options) {
     if (publication) {
       meta.publication = publication;
     }
-    await writeFile3(join8(stagingPath, "index.html"), serializeHtml(root2), "utf8");
+    await writeFile3(join9(stagingPath, "index.html"), serializeHtml(root2), "utf8");
     await writeFile3(
-      join8(stagingPath, "meta.json"),
+      join9(stagingPath, "meta.json"),
       `${JSON.stringify(meta, null, 2)}
 `,
       "utf8"
@@ -70927,10 +70991,10 @@ function createAssetLocalizer(options) {
         assetResponse.body,
         extensionFromUrlPath(absoluteUrl) ?? config.extensionFromContentType(assetResponse.contentType)
       );
-      const assetDir = join8(options.stagingPath, config.subdir);
+      const assetDir = join9(options.stagingPath, config.subdir);
       const filename = await resolveHashFilename(assetDir, basename3, assetResponse.body);
       const localRelative = `${config.subdir}/${filename}`;
-      const localPath = join8(assetDir, filename);
+      const localPath = join9(assetDir, filename);
       if (!existsSync7(localPath)) {
         await writeFile3(localPath, assetResponse.body);
       }
@@ -70953,7 +71017,7 @@ function archiveDirectory(kbRoot, finalUrl, group) {
   }
   parts.push(slug);
   const archiveRel = parts.join("/");
-  return { archiveAbs: join8(kbRoot, ...parts), archiveRel };
+  return { archiveAbs: join9(kbRoot, ...parts), archiveRel };
 }
 function extensionFromImageContentType(contentType) {
   switch (parseMediaType(contentType)) {
@@ -71048,136 +71112,124 @@ stylesStripped, and archivePath.`
 }
 
 // src/lib/stamp.ts
-import { existsSync as existsSync8 } from "node:fs";
+import { existsSync as existsSync8, readFileSync as readFileSync3, realpathSync as realpathSync2 } from "node:fs";
 import { mkdir as mkdir4, readFile as readFile4, writeFile as writeFile4 } from "node:fs/promises";
-import { join as join9, relative as relative3 } from "node:path";
+import { dirname as dirname3, join as join10 } from "node:path";
+var SKELETON_DIRS = ["raw", "sources", "wiki", "assets"];
+var GITIGNORE_ENTRIES = [".claude/skills/", ".agents/skills/", ".glin/work/"];
 async function initKnowledgeBase(directory) {
   const root2 = resolveBaseDir(directory);
-  const agentsPath = join9(root2, "AGENTS.md");
+  const agentsPath = join10(root2, "AGENTS.md");
   const existing = existsSync8(agentsPath) ? await readFile4(agentsPath, "utf8") : void 0;
-  if (existing?.includes(BEGIN_GLIN)) {
-    throw new Error(
-      `AGENTS.md already has a glin block in ${root2}; use glin upgrade to refresh tool-owned content.`
-    );
+  if (existing !== void 0) {
+    const found = findManagedBlock(existing);
+    if (found.ok) {
+      throw new Error(
+        `AGENTS.md already has a glin block in ${root2}; use glin upgrade to refresh tool-owned content.`
+      );
+    }
+    if (found.reason === "malformed") {
+      throw new Error(`AGENTS.md has a malformed glin block in ${root2}.`);
+    }
   }
   await mkdir4(root2, { recursive: true });
   const created = [];
   for (const dir of SKELETON_DIRS) {
-    await mkdir4(join9(root2, dir), { recursive: true });
+    await mkdir4(join10(root2, dir), { recursive: true });
     created.push(`${dir}/`);
   }
-  const template = await agentsTemplate(root2);
+  const rendered = renderStamp();
   await writeFile4(
     agentsPath,
-    existing === void 0 ? template : appendText(existing, extractManagedBlock(template))
+    existing === void 0 ? rendered.agentsFile : appendText(existing, rendered.block)
   );
   const stamped = ["AGENTS.md"];
-  const indexPath = join9(root2, "index.md");
+  const indexPath = join10(root2, "index.md");
   if (!existsSync8(indexPath)) {
-    await writeFile4(indexPath, await readFile4(join9(SKILL_ROOT, "templates", "index.md")));
+    await writeFile4(indexPath, await readFile4(join10(SKILL_ROOT, "templates", "index.md")));
     stamped.push("index.md");
   }
-  await stampSupportFiles(root2);
-  stamped.push("CLAUDE.md", ".gitignore", ".claude/agents/glin-extractor.md", ".codex/agents/glin-extractor.toml");
+  stamped.push(...await stampSupportFiles(root2, rendered));
   return { path: root2, created, stamped };
 }
-async function upgradeKnowledgeBase(directory) {
+function requireUpgradeable(directory) {
   const root2 = resolveBaseDir(directory);
-  const agentsPath = join9(root2, "AGENTS.md");
+  const agentsPath = join10(root2, "AGENTS.md");
   if (!existsSync8(agentsPath)) {
     throw new Error(`AGENTS.md not found in ${root2}; not a glin knowledge base?`);
   }
-  const managed = extractManagedBlock(await agentsTemplate(root2));
-  const existing = await readFile4(agentsPath, "utf8");
-  await writeFile4(agentsPath, replaceManagedBlock(existing, managed));
-  await stampSupportFiles(root2);
-  return {
-    path: root2,
-    refreshed: [
-      "AGENTS.md (managed block)",
-      "CLAUDE.md",
-      ".gitignore",
-      ".claude/agents/glin-extractor.md",
-      ".codex/agents/glin-extractor.toml"
-    ]
-  };
-}
-var SKELETON_DIRS = ["raw", "sources", "wiki", "assets"];
-async function agentsTemplate(root2) {
-  const template = await readFile4(join9(SKILL_ROOT, "templates", "agents-md.md"), "utf8");
-  return template.replaceAll("{{GLIN_VERSION}}", package_default.version).replaceAll("{{GLIN_COMMAND}}", () => glinCommand(root2));
-}
-function glinCommand(root2) {
-  const script = relative3(root2, join9(SKILL_ROOT, "scripts", "glin.mjs"));
-  const quotedScript = /^[a-zA-Z0-9_./-]+$/.test(script) ? script : `'${script.replaceAll("'", "'\\''")}'`;
-  return `node ${quotedScript}`;
-}
-var CLAUDE_FILE_TOOLS = "Use the Read and Write tools for files. Use Bash only to invoke the glin script.";
-var CODEX_FILE_TOOLS = "Read files with chunked shell reads. Write them with apply_patch, or with the shell when apply_patch cannot express the write.";
-async function extractorInstructions(root2) {
-  const wrapper = await readFile4(join9(SKILL_ROOT, "templates", "extractor.md"), "utf8");
-  const [html2, pdf, summary] = await Promise.all(
-    ["extract-html.md", "extract-pdf.md", "summary.md"].map((file) => readFile4(join9(SKILL_ROOT, "prompts", file), "utf8"))
-  );
-  const shared = wrapper.replaceAll("{{GLIN_COMMAND}}", () => glinCommand(root2)).replaceAll("{{EXTRACT_HTML}}", () => html2.trimEnd()).replaceAll("{{EXTRACT_PDF}}", () => pdf.trimEnd()).replaceAll("{{SUMMARY}}", () => summary.trimEnd());
-  return {
-    claude: shared.replaceAll("{{FILE_TOOLS}}", () => CLAUDE_FILE_TOOLS),
-    codex: shared.replaceAll("{{FILE_TOOLS}}", () => CODEX_FILE_TOOLS)
-  };
-}
-async function stampSupportFiles(root2) {
-  await appendMissingLines(join9(root2, "CLAUDE.md"), ["@AGENTS.md"]);
-  await appendMissingLines(join9(root2, ".gitignore"), [".claude/skills/", ".agents/skills/", ".glin/work/"]);
-  const agentDir = join9(root2, ".claude", "agents");
-  await mkdir4(agentDir, { recursive: true });
-  const { claude: claudeInstructions, codex: codexInstructions } = await extractorInstructions(root2);
-  await writeFile4(join9(agentDir, "glin-extractor.md"), [
-    "---",
-    "name: glin-extractor",
-    "description: Extract one archived HTML article or PDF faithfully into a glin source node.",
-    "model: haiku",
-    "tools: Read, Write, Bash",
-    "---",
-    "",
-    claudeInstructions
-  ].join("\n"));
-  const codexAgentDir = join9(root2, ".codex", "agents");
-  await mkdir4(codexAgentDir, { recursive: true });
-  await writeFile4(join9(codexAgentDir, "glin-extractor.toml"), [
-    'name = "glin-extractor"',
-    'description = "Extract one archived HTML article or PDF faithfully into a glin source node."',
-    'model = "gpt-6-luna"',
-    'model_reasoning_effort = "high"',
-    `developer_instructions = ${JSON.stringify(codexInstructions)}`,
-    ""
-  ].join("\n"));
-}
-async function appendMissingLines(path2, lines) {
-  const existing = existsSync8(path2) ? await readFile4(path2, "utf8") : "";
-  const present = new Set(existing.split(/\r?\n/).map((line) => line.trimEnd()));
-  const missing = lines.filter((line) => !present.has(line));
-  if (missing.length > 0) {
-    await writeFile4(path2, existing + (existing && !existing.endsWith("\n") ? "\n" : "") + missing.join("\n") + "\n");
+  const found = findManagedBlock(readFileSync3(agentsPath, "utf8"));
+  if (!found.ok) {
+    throw new Error(
+      found.reason === "malformed" ? `AGENTS.md has a malformed glin block in ${root2}.` : `AGENTS.md missing ${BEGIN_GLIN} \u2026 ${END_GLIN} markers; cannot upgrade managed block`
+    );
   }
+  return root2;
+}
+async function upgradeKnowledgeBase(directory) {
+  const root2 = requireUpgradeable(directory);
+  const agentsPath = join10(root2, "AGENTS.md");
+  const existing = await readFile4(agentsPath, "utf8");
+  const found = findManagedBlock(existing);
+  if (!found.ok) {
+    throw new Error(
+      found.reason === "malformed" ? `AGENTS.md has a malformed glin block in ${root2}.` : `AGENTS.md missing ${BEGIN_GLIN} \u2026 ${END_GLIN} markers; cannot upgrade managed block`
+    );
+  }
+  const rendered = renderStamp();
+  const next = existing.slice(0, found.start) + rendered.block + existing.slice(found.end);
+  const refreshed = [];
+  if (next !== existing) {
+    await writeFile4(agentsPath, next);
+    refreshed.push("AGENTS.md (managed block)");
+  }
+  refreshed.push(...await stampSupportFiles(root2, rendered));
+  return { path: root2, refreshed };
+}
+async function stampSupportFiles(root2, rendered) {
+  const changed = [];
+  const claudePath = join10(root2, "CLAUDE.md");
+  if (!sameFile(claudePath, join10(root2, "AGENTS.md"))) {
+    if (await appendMissingLines(claudePath, ["@AGENTS.md"])) changed.push("CLAUDE.md");
+  }
+  if (await appendMissingLines(join10(root2, ".gitignore"), GITIGNORE_ENTRIES, gitignoreKey)) {
+    changed.push(".gitignore");
+  }
+  if (await writeIfChanged(join10(root2, ".claude", "agents", "glin-extractor.md"), rendered.claudeAgent)) {
+    changed.push(".claude/agents/glin-extractor.md");
+  }
+  if (await writeIfChanged(join10(root2, ".codex", "agents", "glin-extractor.toml"), rendered.codexAgent)) {
+    changed.push(".codex/agents/glin-extractor.toml");
+  }
+  return changed;
+}
+function sameFile(a2, b2) {
+  try {
+    return realpathSync2(a2) === realpathSync2(b2);
+  } catch {
+    return false;
+  }
+}
+function gitignoreKey(line) {
+  return line.trim().replace(/^\/+/, "").replace(/\/+$/, "");
+}
+async function writeIfChanged(path2, content3) {
+  const existing = existsSync8(path2) ? await readFile4(path2, "utf8") : void 0;
+  if (existing === content3) return false;
+  await mkdir4(dirname3(path2), { recursive: true });
+  await writeFile4(path2, content3);
+  return true;
+}
+async function appendMissingLines(path2, lines, key = (line) => line.trimEnd()) {
+  const existing = existsSync8(path2) ? await readFile4(path2, "utf8") : "";
+  const present = new Set(existing.split(/\r?\n/).map(key));
+  const missing = lines.filter((line) => !present.has(key(line)));
+  if (missing.length === 0) return false;
+  await writeFile4(path2, existing + (existing && !existing.endsWith("\n") ? "\n" : "") + missing.join("\n") + "\n");
+  return true;
 }
 function appendText(existing, text5) {
   return existing + (existing && !existing.endsWith("\n") ? "\n" : "") + "\n" + text5 + "\n";
-}
-function extractManagedBlock(text5) {
-  const start = text5.indexOf(BEGIN_GLIN);
-  const end = text5.indexOf(END_GLIN);
-  if (start === -1 || end === -1 || end < start) {
-    throw new Error(`missing ${BEGIN_GLIN} \u2026 ${END_GLIN} markers`);
-  }
-  return text5.slice(start, end + END_GLIN.length);
-}
-function replaceManagedBlock(text5, block) {
-  const start = text5.indexOf(BEGIN_GLIN);
-  const end = text5.indexOf(END_GLIN);
-  if (start === -1 || end === -1 || end < start) {
-    throw new Error(`AGENTS.md missing ${BEGIN_GLIN} \u2026 ${END_GLIN} markers; cannot upgrade managed block`);
-  }
-  return text5.slice(0, start) + block + text5.slice(end + END_GLIN.length);
 }
 
 // src/commands/init.ts
@@ -71189,14 +71241,18 @@ Creates raw/ sources/ wiki/ assets/, index.md, AGENTS.md with a versioned
 glin-managed block, a CLAUDE.md import, .claude/agents/glin-extractor.md (Haiku),
 .codex/agents/glin-extractor.toml (GPT-6 Luna),
 and skill/work-directory .gitignore entries.
-Existing index.md and human instructions are preserved; no skills or harness settings are installed.
+Existing index.md and human instructions are preserved.
+Does not install the glin skill and does not stamp harness permission settings.
 
 Refuses if AGENTS.md already has a glin block \u2014 use glin upgrade to refresh it.
 Does not run git init. AGENTS.md placeholders are left for you to fill in.`
   ).argument("[directory]", "Target directory", ".").action(async (directory) => {
     try {
       const result = await initKnowledgeBase(directory);
+      const scriptWarning = runningScriptWarning(result.path);
+      if (scriptWarning) console.error(scriptWarning);
       console.error(`glin init: created knowledge base at ${result.path}`);
+      console.error(`glin init: wrote ${result.stamped.join(", ")}`);
       console.error(`Edit AGENTS.md to describe your knowledge base`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown init error";
@@ -71306,7 +71362,7 @@ title) goes to stderr.`
 // src/lib/reindex.ts
 import { existsSync as existsSync9 } from "node:fs";
 import { readdir as readdir3, readFile as readFile5, unlink, writeFile as writeFile5 } from "node:fs/promises";
-import { join as join10 } from "node:path";
+import { join as join11 } from "node:path";
 async function reindex(options = {}) {
   const root2 = requireBaseDir(options.baseDir);
   const log = options.log ?? (() => {
@@ -71326,7 +71382,7 @@ async function reindexDir(absDir, relDir, opts) {
       if (!child) {
         continue;
       }
-      const nested = await reindexDir(join10(absDir, name), name, { isRoot: false });
+      const nested = await reindexDir(join11(absDir, name), name, { isRoot: false });
       written.push(...nested.written);
       entries.push({
         title: name,
@@ -71338,7 +71394,7 @@ async function reindexDir(absDir, relDir, opts) {
     const subdirs = dirents.filter((d2) => d2.isDirectory() && !d2.name.startsWith(".")).sort((a2, b2) => a2.name.localeCompare(b2.name));
     for (const dir of subdirs) {
       const nested = await reindexDir(
-        join10(absDir, dir.name),
+        join11(absDir, dir.name),
         posixJoin(relDir, dir.name),
         { isRoot: false }
       );
@@ -71351,7 +71407,7 @@ async function reindexDir(absDir, relDir, opts) {
     }
     const files = dirents.filter((d2) => d2.isFile() && isConceptMarkdown(d2.name)).sort((a2, b2) => a2.name.localeCompare(b2.name));
     for (const file of files) {
-      const text5 = await readFile5(join10(absDir, file.name), "utf8");
+      const text5 = await readFile5(join11(absDir, file.name), "utf8");
       const { data } = parseFrontmatter(text5);
       const title = stringField(data, "title") || stripMd(file.name);
       const description = oneLine(stringField(data, "description") ?? "");
@@ -71359,7 +71415,7 @@ async function reindexDir(absDir, relDir, opts) {
     }
   }
   entries.sort((a2, b2) => a2.url.localeCompare(b2.url));
-  const indexPath = join10(absDir, "index.md");
+  const indexPath = join11(absDir, "index.md");
   const existing = existsSync9(indexPath) ? await readFile5(indexPath, "utf8") : null;
   const leadBlock = existing ? indexLeadBlock(existing) : null;
   const lead = leadBlock ? indexLeadLine(leadBlock) : null;
@@ -71458,7 +71514,7 @@ index.md.`
 
 // src/lib/search.ts
 import { readFile as readFile6 } from "node:fs/promises";
-import { join as join11 } from "node:path";
+import { join as join12 } from "node:path";
 var TITLE_WEIGHT = 8;
 var DESCRIPTION_WEIGHT = 4;
 var TAGS_WEIGHT = 4;
@@ -71478,7 +71534,7 @@ async function search2(options) {
   const files = await listConceptFiles(root2);
   const hits = [];
   for (const rel of files) {
-    const text5 = await readFile6(join11(root2, ...rel.split("/")), "utf8");
+    const text5 = await readFile6(join12(root2, ...rel.split("/")), "utf8");
     const hit = scoreFile(`/${rel}`, text5, compiled);
     if (hit) {
       hits.push(hit);
@@ -71879,21 +71935,143 @@ function collect(value, previous3) {
 }
 
 // src/commands/upgrade.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { statSync } from "node:fs";
+import { join as join14 } from "node:path";
+
+// src/lib/skill-update.ts
+import { spawnSync } from "node:child_process";
+import { createHash as createHash4 } from "node:crypto";
+import { lstatSync, readFileSync as readFileSync4 } from "node:fs";
+import { join as join13, resolve as resolve4 } from "node:path";
+var SKILL_NOT_UPDATED = "glin: the installed skill was not updated; refreshing stamped files anyway";
+function updateInstalledSkill(root2) {
+  const bundle = join13(root2, INSTALLED_GLIN_SCRIPT);
+  const before = fileHash(bundle);
+  if (lockEntry(root2)?.sourceType === "local") {
+    const source = localSkillSource(root2);
+    if (!source) return { warning: SKILL_NOT_UPDATED };
+    return installLocal(root2, bundle, before, source);
+  }
+  const update = runNpx(root2, ["skills", "update", "glin", "-p", "-y"]);
+  if (update.missing) return { warning: SKILL_NOT_UPDATED };
+  const afterUpdate = fileHash(bundle);
+  if (afterUpdate !== void 0 && afterUpdate !== before) return { reexec: bundle };
+  if (!update.ok || !lockHasGlin(root2) || afterUpdate === void 0) return notUpdated(update.detail);
+  return {};
+}
+function installLocal(root2, bundle, before, source) {
+  const add = runNpx(root2, ["skills", "add", source, "-y", "--skill", "glin", ...agentArgs(root2)]);
+  if (add.missing) return { warning: SKILL_NOT_UPDATED };
+  if (!add.ok) return notUpdated(add.detail);
+  const afterAdd = fileHash(bundle);
+  if (afterAdd === void 0) return notUpdated(add.detail);
+  if (afterAdd !== before) return { reexec: bundle };
+  return {};
+}
+function notUpdated(detail) {
+  return { warning: detail ? `${SKILL_NOT_UPDATED}: ${detail}` : SKILL_NOT_UPDATED };
+}
+function agentArgs(root2) {
+  const args = [];
+  if (linkOrFile(join13(root2, ".agents", "skills", "glin"))) args.push("-a", "codex");
+  if (linkOrFile(join13(root2, ".claude", "skills", "glin"))) args.push("-a", "claude-code");
+  if (args.length === 0) args.push("-a", "codex", "-a", "claude-code");
+  return args;
+}
+function linkOrFile(path2) {
+  try {
+    lstatSync(path2);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function localSkillSource(root2) {
+  const entry = lockEntry(root2);
+  if (entry?.sourceType !== "local" || !entry.source) return void 0;
+  return resolve4(root2, entry.source);
+}
+function lockHasGlin(root2) {
+  return lockEntry(root2) !== void 0;
+}
+function lockEntry(root2) {
+  try {
+    const parsed = JSON.parse(readFileSync4(join13(root2, "skills-lock.json"), "utf8"));
+    return parsed.skills?.glin;
+  } catch {
+    return void 0;
+  }
+}
+function fileHash(path2) {
+  try {
+    return createHash4("sha256").update(readFileSync4(path2)).digest("hex");
+  } catch {
+    return void 0;
+  }
+}
+function runNpx(root2, args) {
+  const result = spawnSync("npx", ["--yes", ...args], {
+    cwd: root2,
+    encoding: "utf8",
+    timeout: 12e4,
+    // Ignore stdout so an npx grandchild cannot hold the pipe open past the timeout.
+    killSignal: "SIGKILL",
+    stdio: ["ignore", "ignore", "pipe"]
+  });
+  const detail = lastStderrLine(result.stderr);
+  if (result.error && result.error.code === "ENOENT") {
+    return { ok: false, missing: true };
+  }
+  return { ok: result.status === 0, missing: false, detail };
+}
+function lastStderrLine(stderr) {
+  const line = stderr?.split(/\r?\n/).map((part) => part.trim()).filter(Boolean).at(-1);
+  return line || void 0;
+}
+
+// src/commands/upgrade.ts
 function registerUpgradeCommand(program3) {
   program3.command("upgrade").summary("Refresh glin-owned content in an existing knowledge base").description(
     `Refresh tool-owned content in an existing knowledge base (default: cwd).
 
-Regenerates the versioned glin-managed block inside AGENTS.md, preserving all
-human-owned content outside the markers. Adds a CLAUDE.md import and missing
-skill/work-directory .gitignore entries. Regenerates .claude/agents/glin-extractor.md
-(Haiku) and .codex/agents/glin-extractor.toml (GPT-6 Luna). Does not touch skills or .pi/.
+Updates the installed glin skill, then regenerates the versioned glin-managed
+block inside AGENTS.md, preserving human-owned content outside the markers.
+Adds a CLAUDE.md import and missing skill/work-directory .gitignore entries.
+Regenerates .claude/agents/glin-extractor.md (Haiku) and
+.codex/agents/glin-extractor.toml (GPT-6 Luna). Does not touch .pi/.
+
+Runs \`npx skills update glin -p -y\`, or \`npx skills add\` when the lock
+says the install is local. If the installed bundle changes, upgrade re-runs
+itself from that bundle. --skip-skill-update refreshes only the stamped files.
+If the skill cannot be updated, upgrade warns once and still stamps.
 
 Requires AGENTS.md with BEGIN/END GLIN markers. Does not touch index.md or
 skeleton directories.`
-  ).argument("[directory]", "Knowledge base root", ".").action(async (directory) => {
+  ).argument("[directory]", "Knowledge base root", ".").option("--skip-skill-update", "Refresh stamped files without running npx skills update").action(async (directory, options) => {
     try {
+      const root2 = requireUpgradeable(directory);
+      if (!options.skipSkillUpdate) {
+        const update = updateInstalledSkill(root2);
+        if (update.reexec) {
+          reexecUpgrade(update.reexec, directory);
+          return;
+        }
+        if (update.warning) console.error(update.warning);
+      }
       const result = await upgradeKnowledgeBase(directory);
+      const scriptWarning = runningScriptWarning(result.path);
+      if (scriptWarning) console.error(scriptWarning);
       console.error(`glin upgrade: refreshed ${result.path}`);
+      if (result.refreshed.length > 0) {
+        console.error(`glin upgrade: wrote ${result.refreshed.join(", ")}`);
+      }
+      try {
+        if (statSync(join14(result.path, ".pi")).isDirectory()) {
+          console.error("glin: .pi/ is unused (Pi-era SYSTEM.md); you can remove it");
+        }
+      } catch {
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown upgrade error";
       console.error(`glin upgrade: ${message}`);
@@ -71901,13 +72079,28 @@ skeleton directories.`
     }
   });
 }
+function reexecUpgrade(script, directory) {
+  const child = spawnSync2(
+    process.execPath,
+    [...process.execArgv, script, "upgrade", "--skip-skill-update", directory],
+    { stdio: "inherit" }
+  );
+  if (child.error) console.error(`glin upgrade: ${child.error.message}`);
+  process.exit(child.status === null ? 1 : child.status);
+}
 
 // src/cli.ts
 var program2 = new Command();
-program2.name("glin").description("Build local, LLM-curated knowledge bases").version(package_default.version).option(
+program2.name("glin").description("Build local, LLM-curated knowledge bases").version(GLIN_VERSION).option(
   "-b, --base-dir <dir>",
   "Knowledge base root containing raw/ (default: current working directory)"
-);
+).hook("preAction", (_thisCommand, actionCommand) => {
+  const name = actionCommand.name();
+  if (name === "init" || name === "upgrade") return;
+  const { baseDir } = actionCommand.optsWithGlobals();
+  const message = checkStamp(resolveBaseDir(baseDir));
+  if (message) console.error(message);
+});
 registerExtractCommand(program2);
 registerFetchCommand(program2);
 registerReadCommand(program2);

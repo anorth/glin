@@ -27,7 +27,10 @@ init and upgrade take a positional directory instead.
 Node.js 22.19 or newer is required; no package installation is needed.
 Use `glin --help` and `glin <cmd> --help` for command options.
 
-When glin warns `this KB was stamped by glin X; run glin upgrade`, run `glin upgrade`.
+When glin warns `this KB was stamped by glin X; run glin upgrade`,
+or `this KB's stamped files differ from this glin; run glin upgrade`, run `glin upgrade`.
+That updates the installed skill and refreshes the KB's stamped files.
+`glin upgrade --skip-skill-update` refreshes stamped files without running the skill installer.
 
 ## Routing
 
@@ -39,7 +42,7 @@ Read the relevant procedure before starting:
 | Discover sources for a topic without a URL | [discover.md](discover.md) |
 | Extract archived material into sources/ | [extract.md](extract.md) |
 | Set up a KB | `glin init [directory]` |
-| Refresh a KB's glin conventions | `glin upgrade [directory]` |
+| Refresh the installed skill and a KB's glin conventions | `glin upgrade [directory]` |
 | Search sources/ and wiki/ | `glin search "<query>"` |
 | Regenerate navigation after changing nodes | `glin index` (alias `reindex`) |
 

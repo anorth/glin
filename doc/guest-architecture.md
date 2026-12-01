@@ -53,8 +53,8 @@ Constraints the design must honour:
   and per-harness extractor agent definitions.
   The managed block absorbs what `SYSTEM.md` held; there is no system-prompt override any more.
 - **Staleness is detected mechanically.**
-  The managed block records the glin version that stamped it;
-  glin warns when the running script is newer, and the skill tells the agent to run `glin upgrade`.
+  The managed block records the glin version and a content hash of the stamped files;
+  glin warns when the KB is older or the hash differs, and the skill tells the agent to run `glin upgrade`.
 
 ## Usage (caller's view)
 
@@ -67,7 +67,7 @@ claude                                 # or: codex
 > set up a glin knowledge base here about «topic»
 ```
 
-The agent loads the `glin` skill and runs `node .claude/skills/glin/scripts/glin.mjs init`.
+The agent loads the `glin` skill and runs `node .agents/skills/glin/scripts/glin.mjs init`.
 That creates:
 
 ```
@@ -82,14 +82,20 @@ my-kb/
 ```
 
 `skills-lock.json` is committed; the installed skill directories are not.
+Extractor agent definitions (`.claude/agents/`, `.codex/agents/`) stay committed in the KB.
+Verified with skills 1.9.1, default install (no `--copy`), Claude Code and Codex:
+`.agents/skills/glin` is a real directory and `.claude/skills/glin` is a symlink to it.
 A fresh clone re-runs `npx skills add`.
 
 ### Everyday use (human)
 
 The human talks to their harness as before: "fetch the posts from this index page", "extract everything pending",
 "write a wiki page on X citing sources".
-In skill and `AGENTS.md` text, `glin <cmd>` is shorthand for `node <skill-dir>/scripts/glin.mjs <cmd>`;
-`SKILL.md` and the managed block say so, and the managed block names the KB-relative path `init` was run from.
+In the managed block and both extractor definitions, `glin <cmd>` is shorthand for
+`node .agents/skills/glin/scripts/glin.mjs <cmd>`.
+The skill file says `node <skill-dir>/scripts/glin.mjs`, the same script when the harness opens the installed skill.
+`init` and `upgrade` warn on stderr when the running script's real path is not that file inside the KB.
+The Claude Code symlink resolves to the same file, so invoking it does not warn.
 
 ### Extraction (main agent, Claude Code / Codex)
 
@@ -182,9 +188,16 @@ Changed:
   If `AGENTS.md` exists without one, appends the block.
   If `CLAUDE.md` exists without `@AGENTS.md`, appends that line; otherwise creates it.
   Appends missing `.gitignore` entries.
-- `upgrade [dir]` — regenerates the managed block (with the current version),
+- `upgrade [dir]` — updates the installed skill, then regenerates the managed block (version and content hash),
   both extractor agent definitions, the `CLAUDE.md` import line if missing, and `.gitignore` entries.
-  Does not touch skills (that's `npx skills update`) or human-owned `AGENTS.md` sections.
+  A `sourceType: local` install is reinstalled with `npx skills add <source> -y --skill glin`
+  for the agents already present, and does not run `npx skills update`.
+  Any other install runs `npx skills update glin -p -y` (one skill, project scope, no prompt).
+  That add has no project flag; it installs into the KB directory, using the default symlink layout, not `--copy`.
+  If the installed bundle's bytes change, upgrade re-execs that bundle with `--skip-skill-update`.
+  If npx is missing, offline, or the skill was not installed with npx skills, it warns once and still stamps.
+  `--skip-skill-update` skips the installer. Human-owned `AGENTS.md` sections are preserved.
+  If `.pi/` exists, it prints one line that Pi-era `.pi/SYSTEM.md` is unused and can be removed.
   Does not migrate Pi-era KBs; that is a manual one-off.
 
 New:
@@ -251,11 +264,16 @@ New:
 - `templates/agents-md.md` (was `templates/agent-prompt.md`) gains the behaviour, tier model, raw traversal, navigation,
   media and tool-manifest content of `SYSTEM.md`, kept lean since it is always resident.
   The tool manifest describes `glin` invocation and drops the `extract`/`subagent` Pi tools.
-- The block carries `<!-- glin-version: X.Y.Z -->` inside the markers.
-- Every KB command (anything that resolves a KB root) compares that version to the script's
-  and prints one stderr line when the KB is older:
+- The block carries `<!-- glin-version: X.Y.Z <12 hex> -->` inside the markers.
+  The hex is a sha256 prefix of the rendered managed block (the hash token replaced by a fixed placeholder)
+  and both extractor definition files.
+  That input has no KB-specific path, so two knowledge bases stamped by the same glin get the same hash.
+- Every command except `init` and `upgrade` calls `checkStamp` once from a commander preAction hook.
+  It prints one stderr line when the stamped version is older:
   `glin: this KB was stamped by glin X; run glin upgrade`.
-  `SKILL.md` tells the agent to run `glin upgrade` when it sees that line.
+  Otherwise, when the hash is missing or different:
+  `glin: this KB's stamped files differ from this glin; run glin upgrade`.
+  `SKILL.md` tells the agent to run `glin upgrade` when it sees either line.
 
 ### Extractor agent definitions
 
@@ -265,7 +283,9 @@ New:
   Pi's `extract run` uses the same prompt files directly, so content rules have one source of truth.
 - Claude Code: `name: glin-extractor`, `model: haiku`, tools as narrow as the format allows
   (`Read`, `Write`, and `Bash` restricted to the glin script if the `tools` field supports patterns).
-- Codex: `name`, `description`, `model` (the current cheap model slug), `developer_instructions`.
+- Codex: `name`, `description`, `model` (the current cheap model slug), `model_reasoning_effort`,
+  `developer_instructions`.
+  `developer_instructions` is a TOML multiline basic string so the prompt diffs line by line.
   Sandbox and approval policy are inherited from the parent and can't be set per agent.
 - The shared prompts are content rules only.
   `extract run`, the extractor wrapper, and the inline flow each supply their own I/O framing.
@@ -289,8 +309,8 @@ New:
 - **Self-contained bundle.** `npm run build`, copy `skills/glin/` to an empty temp dir outside the repo,
   run `node <tmp>/scripts/glin.mjs --help` and `fetch` against a real URL inside a scratch KB.
   Evidence: both succeed with no `node_modules` present.
-- **Install.** In an empty dir, `npx skills add <path-or-repo>` for Claude Code and for Codex.
-  Evidence: `.claude/skills/glin/scripts/glin.mjs` and `.agents/skills/glin/scripts/glin.mjs` exist and run.
+- **Install.** In an empty dir, `npx skills add <path-or-repo>` for Claude Code and Codex (default, no `--copy`).
+  Evidence: `.agents/skills/glin` is a real directory, `.claude/skills/glin` is a symlink to it, and the script runs.
 - **init.** In the empty dir, run `init`. Evidence: the file tree under Usage, managed block with version,
   `CLAUDE.md` containing `@AGENTS.md`, both agent definitions referencing the correct script path.
   Running `init` again refuses.
@@ -322,8 +342,10 @@ New:
   in exchange for not introducing configuration yet.
 - We accept three driver surfaces (Claude agent format, Codex agent format, `pi` CLI flags),
   each a small and relatively stable coupling, in exchange for running extraction through whichever harness is in use.
-- We accept per-KB copies of the skill (and possibly a copy per harness in the same KB) in exchange for no collisions
-  with the user's global skills.
+- We accept per-KB copies of the skill in exchange for no collisions with the user's global skills.
+  The default install is one real directory plus a symlink, not two independent copies.
+- We accept that the extractor's Bash tool is unrestricted while it reads untrusted web content.
+  Revisit under glin-fwu.
 
 ## Alternatives considered
 
@@ -345,8 +367,13 @@ New:
 
 - Does `npx skills` discover a skill at `skills/glin/SKILL.md` in this repo, and does it copy the whole directory
   (including `scripts/`, `prompts/`, `templates/`)? If not, adjust the layout.
-  Verified for glin-c99.1 with skills 1.9.1: discovers one `glin` skill and copies `scripts/` and `templates/`
-  into both `.claude/skills/glin/` and `.agents/skills/glin/`; no layout adjustment needed.
+  Verified for glin-c99.1 with skills 1.9.1 and `--copy`:
+  discovers one `glin` skill and copies `scripts/` and `templates/`
+  into both `.claude/skills/glin/` and `.agents/skills/glin/`.
+  Verified for glin-mw4 with skills 1.9.1, default install (no `--copy`), Claude Code and Codex:
+  `.agents/skills/glin` is the real directory and `.claude/skills/glin` is a symlink to it.
+  `npx skills update glin -p -y` does not prompt.
+  It skips `sourceType: local` and prints that no installed skill matched.
 - Does the Claude Code agent `tools` field accept a pattern restricting `Bash` to the glin script? If not, use plain `Bash`.
   Verified for glin-c99.4 on 2026-11-30: the [subagent docs](https://code.claude.com/docs/en/sub-agents#restrict-which-tools-a-subagent-can-use)
   describe tool selection, with command restrictions handled by permissions or hooks.
@@ -358,13 +385,14 @@ New:
   and the [custom-agent docs](https://learn.chatgpt.com/docs/agent-configuration/subagents#custom-agents)
   confirm standalone `.codex/agents/*.toml` files with `name`, `description`, `model`, and `developer_instructions`.
   Agents inherit parent permissions; their files cannot override sandbox or approval settings.
-  Stamp `model_reasoning_effort = "high"` as recommended for Luna by the subagent docs
-  (supervisor approved during review), so an unsupported parent effort such as `ultra` is not inherited.
+  Stamp `model_reasoning_effort = "high"` as recommended for Luna by the subagent docs,
+  so an unsupported parent effort such as `ultra` is not inherited.
   The [network documentation](https://learn.chatgpt.com/docs/agent-approvals-security#network-access)
   confirms network is off by default in `workspace-write`; users can approve requests or set
   `[sandbox_workspace_write] network_access = true` in their own configuration.
 - Bundle size: unpdf pulls in pdf.js. If the bundle is several MB, consider whether that matters for install or KB clones (it is gitignored in KBs).
-- Two copies in one KB (`.claude/skills` and `.agents/skills`) can drift in version; the stale warning covers the KB but not the copies relative to each other.
+- Default install keeps one skill directory and a Claude Code symlink, so those two paths cannot drift.
+  A `--copy` install can. The content hash warns when the running script's stamped files differ from the KB.
 
 ## Future work
 

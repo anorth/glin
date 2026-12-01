@@ -45,7 +45,7 @@ orientation for both the agent and you. Grow it as you ingest.»
 or connections to explore. Scratch space that persists with the KB.»
 
 <!-- BEGIN GLIN -->
-<!-- glin-version: {{GLIN_VERSION}} -->
+<!-- glin-version: {{GLIN_VERSION}} {{GLIN_STAMP}} -->
 
 ## Working with this knowledge base
 
@@ -134,7 +134,6 @@ Run commands from the KB root. Here, `glin <cmd>` is shorthand for:
 {{GLIN_COMMAND}} <cmd>
 ```
 
-The `.agents/skills/glin/scripts/glin.mjs` copy is equivalent if present.
 Use each command's `--help` for options, and the `glin` skill for detailed procedures.
 
 - `glin fetch <url>` archives a page with localized images, or a PDF, into `raw/`.
@@ -148,7 +147,7 @@ Use each command's `--help` for options, and the `glin` skill for detailed proce
 - `glin search "<query>"` searches sources and wiki, with a markdown listing or `--json` output.
   The default is case-insensitive AND of literal terms; quote the query.
 - `glin index` (`reindex`) regenerates navigation after node changes.
-- `glin init [directory]` creates a KB; `glin upgrade [directory]` refreshes this block and supporting instruction files.
-  If glin warns that this KB was stamped by an older version, run `glin upgrade`.
+- `glin init [directory]` creates a KB; `glin upgrade [directory]` updates the installed skill, then refreshes this block and supporting instruction files.
+  If glin warns that this KB was stamped by an older version, or that its stamped files differ, run `glin upgrade`.
 
 <!-- END GLIN -->

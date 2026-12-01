@@ -147,10 +147,8 @@ export async function prepareExtract(options: {
 export async function finishExtract(options: {
   workDir: string;
   baseDir?: string;
-  /** False when the caller already resolved this KB and printed any stale-stamp warning. */
-  warnStamp?: boolean;
 }): Promise<ExtractFinished> {
-  const kbRoot = requireBaseDir(options.baseDir, options.warnStamp !== false);
+  const kbRoot = requireBaseDir(options.baseDir);
   const normalized = normalizeKbRelative(options.workDir);
   const workPath = normalized && resolveWithinKb(kbRoot, normalized);
   if (!workPath || !/^\.glin\/work\/[^/]+$/.test(relative(kbRoot, workPath).replaceAll("\\", "/"))) {
@@ -194,9 +192,8 @@ export async function runExtract(options: {
   baseDir?: string;
 }): Promise<ExtractFinished> {
   const model = options.model?.trim() || DEFAULT_EXTRACT_MODEL;
-  const prepared = await prepareExtract(options);
-  // prepare already resolved the KB and printed any stale-stamp warning.
-  const kbRoot = resolve(options.baseDir ?? process.cwd());
+  const kbRoot = requireBaseDir(options.baseDir);
+  const prepared = await prepareExtract({ archive: options.archive, output: options.output, baseDir: kbRoot });
   try {
     const input = await readFile(join(kbRoot, prepared.input), "utf8");
     const isPdf = prepared.kind === "pdf";
@@ -241,7 +238,7 @@ export async function runExtract(options: {
       throw new Error("pi returned an empty summary.");
     }
     await writeFile(join(kbRoot, prepared.fields), fields);
-    return await finishExtract({ workDir: prepared.workDir, baseDir: options.baseDir, warnStamp: false });
+    return await finishExtract({ workDir: prepared.workDir, baseDir: kbRoot });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // Own line: do not mend this onto a multi-line pi error.

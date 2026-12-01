@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BEGIN_GLIN, END_GLIN } from "../lib/kb.js";
+import { BEGIN_GLIN, END_GLIN, checkStamp } from "../lib/kb.js";
 import { SKILL_ROOT } from "../lib/paths.js";
 import { registerExtractCommand } from "./extract.js";
 
@@ -97,6 +97,10 @@ async function runExtractCli(args: string[]): Promise<{ code: number; stdout: st
   const program = new Command();
   program.exitOverride();
   program.option("-b, --base-dir <dir>", "kb");
+  program.hook("preAction", () => {
+    const message = checkStamp(kbRoot);
+    if (message) console.error(message);
+  });
   registerExtractCommand(program);
   const stdout: string[] = [];
   const stderr: string[] = [];
