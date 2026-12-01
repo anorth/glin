@@ -558,8 +558,6 @@ These are facts about outside tools, checked on the dates given. Recheck them wh
 - **Codex (2026-12-01).** `spawn_agent` accepts explicit `model` and `reasoning_effort` overrides;
   explicit spawn values override the configured subagent defaults.
   [Subagent model selection](https://learn.chatgpt.com/docs/agent-configuration/subagents#global-settings).
-  Network is off by default in `workspace-write`, which affects `fetch` and `read`
-  ([network access](https://learn.chatgpt.com/docs/agent-approvals-security#network-access)).
 - **Pi (1.7.0, 2026-12-01).** `PI_CODING_AGENT=true` is set for child processes.
   `pi --print` reads piped stdin as the prompt.
   An empty `--append-system-prompt` skips `APPEND_SYSTEM.md` discovery (also in 0.73.1); this is undocumented behaviour.
