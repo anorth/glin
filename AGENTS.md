@@ -37,15 +37,11 @@ Concretely: `glin fetch` downloads and archives a page faithfully — it does no
 Do not add readability or boilerplate-removal heuristics to it.
 Fetching's only job is to land `raw/` on disk correctly — download the page and its images,
 rewrite image references to the local copies, and keep a truthful record of the original.
-The extractor's middle step (body and description fields) is an LLM skill;
+The extractor's middle step (body and fields) is an LLM skill;
 `glin extract finish` writes `sources/` after the mechanical half (frontmatter, asset adoption, validation).
 
-`glin init` creates the KB skeleton (`raw/`, `sources/`, `wiki/`, `assets/`), `index.md` when absent,
-and the glin-managed block inside `AGENTS.md`.
-It also writes a `CLAUDE.md` import of that file, `.gitignore` entries for the installed skill and `.glin/work/`,
-and both extractor agent definitions.
-`glin upgrade` regenerates the managed block and both extractor definitions.
-It adds the `CLAUDE.md` import and those `.gitignore` entries only when they are missing.
+`glin init` stamps a KB from `skills/glin/templates/`, including the glin-managed block inside its `AGENTS.md`;
+`glin upgrade` updates the installed skill and refreshes what `init` stamped (`--help` on each lists the files).
 Human-owned sections of `AGENTS.md` are never overwritten.
 
 ## Repo layout
@@ -77,7 +73,8 @@ Keep subcommands as thin wrappers over `lib/` functions.
 - **Convention over configuration.** Hardcode the KB skeleton (`raw/ sources/ wiki/ assets/`); do not parameterize layout or frontmatter yet. Promote something to config only when a real second KB needs it to differ.
 - **Language-agnostic invocation.** The agent calls glin by shelling out, so every command must be usable and legible from a plain terminal, with a clear `--help`.
 - **Local dev:** `npm run build` (or `npm run dev`) rewrites `skills/glin/scripts/glin.mjs`, the `glin` bin.
-  Run `node skills/glin/scripts/glin.mjs`. `npm run check-bundle` checks that file matches a fresh build.
+  Run `node skills/glin/scripts/glin.mjs`. `npm run check-bundle` checks that the staged bundle matches a fresh build,
+  so stage the rebuilt bundle before running it.
 
 # Workflows
 

@@ -29,10 +29,10 @@ glin-managed block below — e.g. a controlled `tags` list, or an `evidence_leve
 
 «Policy for images that arrive with a source: reference them in place under
 `raw/…/images/` (lazy), or copy the ones actually used into `assets/` and repoint
-(eager). Lazy is the simpler default; go eager when you want `raw/` to be
+(eager). Eager is the default, and what `glin extract finish` does, so `raw/` stays
 severable — e.g. before evicting heavy originals.»
 
-Default: «lazy»
+Default: «eager»
 
 ## Key sources
 

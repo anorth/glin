@@ -3,27 +3,22 @@
 *Internal design record. This document captures the goals, architecture, and
 design decisions behind glin so that development can continue with full context.
 It is written to be self-contained — the key conventions are restated here — but
-where it disagrees with the live KB `AGENTS.md` (or its sources
-under `templates/`), or the source code, those are authoritative and this record
-should be updated to match. It
-reflects decisions made during early development and is expected to evolve.*
-
-***[guest-architecture.md](guest-architecture.md) takes precedence over this document**
-on architecture, distribution, harness integration, and extraction.
-This document remains the record for the KB data model and guiding principles.*
+where it disagrees with the KB templates under `skills/glin/templates/`
+or the source code, those are authoritative and this record
+should be updated to match. It is expected to evolve.*
 
 ---
 
 ## 1. What glin is
 
-glin is a command-line tool for building **local, LLM-curated knowledge bases**. A
+glin is an agent skill and command-line tool for building **local, LLM-curated knowledge bases**. A
 knowledge base (KB) is a directory of plaintext files — mostly markdown — plus
 media, which an LLM agent reads, writes, and reorganizes on the human's behalf.
 
 glin itself is deliberately small. It provides the *mechanical* primitives an
-agent calls (fetching pages, regenerating indexes, maintaining caches, searching);
+agent calls (fetching pages, staging extraction, regenerating indexes, searching);
 the agent runs inside the user's existing harness (Claude Code, Codex, Pi, …), and
-prompts/skills supply its judgment. glin does not contain an agent loop.
+skills supply its judgment. glin does not contain an agent loop.
 
 The approach is inspired by Andrej Karpathy's practice of using LLMs to "compile" a
 wiki of markdown files from raw source documents, then querying and extending it
@@ -39,6 +34,7 @@ needs.
 The purpose is to support independent research projects by gathering a large body
 of research, evidence, and opinion on a topic into one curated, queryable place.
 Each project gets its own KB.
+The first user is the author; the tool should be good enough to recommend to technically capable friends.
 
 Requirements that shaped the whole design:
 
@@ -52,6 +48,8 @@ Requirements that shaped the whole design:
   (github.com/VectifyAI/OpenKB) produced a *flat* structure for both sources and
   concepts, which doesn't scale (among other shortcomings).
   glin is hierarchical from the start, with index files summarizing content beneath them.
+- **Works in the user's own harness, on their subscription.** Users already pay for
+  Claude Code or Codex and prefer them; glin must not require a particular agent or API keys.
 
 ---
 
@@ -66,7 +64,7 @@ These themes recur throughout and explain most individual decisions:
 - **The LLM owns the wiki.** The agent does almost all reading, writing, and
   reorganizing; the human rarely edits files directly.
 - **Code does the mechanical work; the LLM does the judgment work.** This boundary
-  is strict and load-bearing (see §5).
+  is strict and load-bearing (see §5.3).
 - **Structural retrieval, not vector RAG.** Navigate by indexes, summaries, links,
   backlinks, grep, and a search tool. No vector database is assumed at this scale.
 - **git is the safety net.** Everything is plaintext and versioned, so any change
@@ -93,7 +91,7 @@ regenerated from it.
    video. Never edited. Keeping raw makes extraction *reproducible and improvable*:
    if the extraction prompt improves later, re-run it against raw rather than
    re-fetching the web (which may have changed or vanished). Raw may become
-   evictable later for heavy media (see §11).
+   evictable later for heavy media (see §10).
 2. **sources/** — faithful clean extractions. One markdown node per article,
    paper, or episode: the main content preserved faithfully, noise (nav, ads,
    boilerplate) dropped. Sources are near-immutable and **cite-only** — never
@@ -114,12 +112,16 @@ A knowledge base is structured as follows:
 ```
 <kb-root>/
   AGENTS.md      per-KB conventions (human-owned outside a glin-managed block)
+  CLAUDE.md      imports AGENTS.md for Claude Code
   raw/           immutable fetched originals
   sources/       faithful extractions          (type: a content kind, e.g. Article)
   wiki/          working knowledge space       (type: Wiki)
   assets/        pooled media store
   index.md       top-level navigation index
 ```
+
+Plus harness files stamped by `glin init` (extractor agent definitions, committed)
+and the installed skill (gitignored); see §5.
 
 This skeleton is invariant; the tools assume it. `sources/` mirrors the shape of
 the material — a publication gets a directory with its posts beneath it; an
@@ -134,7 +136,7 @@ where `type` names *what a concept is* and consumers tolerate unknown values:
 
 - **Source nodes** carry a descriptive content kind — `Article`, `Paper`,
   `Podcast`, `Video`, `Post`, `Thread`, `Report`, etc. (Title Case, open
-  vocabulary; the extract tool chooses it, hinted by `meta.json` where possible).
+  vocabulary). Today extraction sets it from the archive kind: HTML yields `Article`, PDF yields `Paper`.
 - **Wiki nodes** carry `type: Wiki`. (We keep the neutral label `Wiki` rather than
   `derived`/`concept`: wiki content isn't necessarily derived-from-sources — it can
   originate from the human or a chat — and isn't necessarily concept-organized.)
@@ -209,8 +211,8 @@ title-derived; wiki files are named for their subject and organized freely.
 Because identity is the path, moving or renaming a node changes its identity, so
 inbound references must be repaired on move (§4.6) — a workflow guarantee rather
 than a stable-handle indirection. Sources (the main reference targets) are
-near-immutable and rarely renamed, so this is cheap in practice, and a `doctor`
-broken-link check backstops it.
+near-immutable and rarely renamed, so this is cheap in practice; a broken-link
+check (future `doctor`) would backstop it.
 
 ### 4.6 Links & provenance
 
@@ -235,7 +237,7 @@ Obsidian-specific `[[wikilinks]]` for portability across agents and tools.
 **Link integrity is a workflow guarantee, not a format property.** When a node is
 moved or renamed, repairing every inbound link/citation is part of the move, not
 an optional follow-up — because the agent edits files outside any editor's
-link-repair machinery. A backlinks index makes this fast and doubles as a
+link-repair machinery. A backlinks index would make this fast and double as a
 navigation aid, but it is a **regenerable cache**; the inline links in the files
 are always the source of truth.
 
@@ -247,14 +249,13 @@ There are two unrelated things called "index"; keep them distinct:
   directory — listing children with their summaries so an agent can find its way.
   They are *content/curation artifacts*: derived views of the frontmatter
   summaries beneath them (summaries are the source of truth), regenerable by
-  `glin reindex`. When a child is itself a directory, the index references that
+  `glin index`. When a child is itself a directory, the index references that
   subdirectory's own rolled-up summary rather than listing every descendant, so
   summaries roll up the tree and parent indexes stay small. A soft branching
   guideline (keep a directory under ~15–20 children; else introduce a grouping
-  subdirectory) keeps indexes bounded. The authoring convention for these lives in
-  the curation skill. Per OKF (§6) `index.md` is a reserved, non-concept file and
+  subdirectory) keeps indexes bounded. Per OKF (§6) `index.md` is a reserved, non-concept file and
   carries **no frontmatter** — the sole exception being the bundle-root `index.md`,
-  which may hold `okf_version` and nothing else — so `glin reindex` must not stamp
+  which may hold `okf_version` and nothing else — so `glin index` must not stamp
   `type`/frontmatter into them. The listing format is OKF's bullet form:
   `* [Title](url) - description`.
 - **`glin search`** is a live full-text scan of concept bodies and frontmatter
@@ -267,20 +268,19 @@ There are two unrelated things called "index"; keep them distinct:
 - Real image/figure files live in a **pooled per-KB `assets/` store**, referenced
   by kb-root absolute path (e.g. `/assets/abcd123.png`). Pooling keeps
   references stable when nodes move and gives free deduplication.
-- Images downloaded with a source may initially be referenced from that source's
-  raw `images/` folder; the intended end state is to **copy the images a source
-  actually uses into `assets/`** so that no live node references into raw and raw
-  becomes cleanly severable. Whether to do this eagerly or lazily is a per-KB
-  policy (default lazy); the two are coupled — the more you want raw evictable, the
-  more you want to copy eagerly.
+- Images downloaded with a source are **adopted eagerly**: when `glin extract finish`
+  writes a source, it copies the images that source uses from `raw/` into `assets/`
+  and repoints the references. No live node references into `raw/`, so raw stays
+  cleanly severable (e.g. for evicting heavy originals).
+  Eager is the default; the KB `AGENTS.md` template records it as a per-KB policy in case a KB needs to differ.
 - Generated figures (plots, crops) go into `assets/`.
 
 ### 4.9 Retrieval
 
-Retrieval is structural: indexes, frontmatter summaries, links, backlinks, grep,
+Retrieval is structural: indexes, frontmatter summaries, links, grep,
 and `glin search`. This directly follows Karpathy's finding that index files plus
 per-doc summaries make vector RAG unnecessary at this scale. Embedding-based search
-is a possible future addition (see §11), not a current dependency.
+is a possible future addition (see §10), not a current dependency.
 
 ### 4.10 OKF alignment
 
@@ -299,16 +299,45 @@ the reason for the field naming adopted above (`description`, `resource`,
 
 ## 5. Architecture
 
-### 5.1 glin is a toolbox, not an agent
+### 5.1 Why a guest
 
-glin does not embed an agent loop, model calls, or context management — all
-undifferentiated plumbing that a harness already provides. The agent harness
-supplies the loop; skills and prompts supply the judgment; glin supplies mechanical
-primitives. This is why we build *tools for* an agent rather than *a tool that
-invokes* an agent: the durable, differentiated work (skills + CLI primitives) is
-the same either way, and it's portable to any harness.
+glin began as a Pi extension plus a Pi-agnostic CLI.
+The extension ran inside an externally installed Pi, so it broke whenever the host Pi diverged from the version glin was built against.
+It also tied every user to Pi and to API-key pricing.
+Most of glin was already harness-agnostic CLI; the Pi-bound parts were extraction (two tool-less LLM calls plus
+deterministic post-processing), a `subagent` tool standing in for Pi's missing native subagents, and a `SYSTEM.md` prompt override.
 
-### 5.2 The code-vs-judgment boundary
+So glin is now a **guest**: a CLI plus one skill that runs inside the user's harness, on their subscription.
+glin builds no agent; the harness supplies the loop, models, compaction, subagents and web search.
+Claude Code and Codex are first-class; Pi is best-effort.
+
+### 5.2 Key ideas
+
+- **One umbrella skill, one bundled script.**
+  The skill `glin` holds its docs, templates, prompts, and `scripts/glin.mjs`,
+  an esbuild bundle of the TypeScript CLI that needs no `node_modules`.
+  It installs per KB with `npx skills add`: one real directory at `.agents/skills/glin`,
+  symlinked into `.claude/skills/glin`.
+  One skill means one script and no name collisions with the user's other skills.
+- **Extraction is a two-command protocol around a cheap extractor.**
+  `glin extract prepare` stages the input; something cheap writes the body and fields;
+  `glin extract finish` does everything mechanical.
+  The "something cheap" is the harness's native subagent (Claude Code, Codex),
+  or a tool-less `pi --print` driven by `glin extract run` under Pi.
+  Each harness path is coupled only to that harness's own surface.
+  This keeps four properties: raw input stays out of the main agent's context;
+  post-processing is deterministic code; the extractor is faithful and doesn't wander; it runs on a cheap model.
+- **The KB, not the skill install, carries the conventions.**
+  `glin init` stamps the `AGENTS.md` managed block, a `CLAUDE.md` import,
+  and per-harness extractor agent definitions, all committed in the KB.
+  The installed skill directories are gitignored; `skills-lock.json` is committed.
+  There is no system-prompt override.
+- **Staleness is detected mechanically, and `upgrade` fixes it in one step.**
+  The managed block records the glin version and a hash of the stamped content.
+  Commands warn when the KB is older or the hash differs;
+  `glin upgrade` reinstalls the skill and restamps the KB.
+
+### 5.3 The code-vs-judgment boundary
 
 The strict rule: **code does mechanical, deterministic work; the LLM does
 judgment work.** Concretely, `glin fetch` archives a page faithfully but does *not*
@@ -317,17 +346,14 @@ extract, clean, or interpret its content — content extraction (deciding what t
 reach for a readability/boilerplate-removal library; that is exactly the
 complexity glin deliberately avoids, because that task can't be well-defined in
 code and the LLM's instincts are better. Do not add content-extraction heuristics
-to glin.
+to glin. The extract protocol follows the same line: `prepare` and `finish` are code; the body and fields are judgment.
 
-### 5.3 Tooling vs. data (two kinds of repo)
+### 5.4 Tooling vs. data, and ownership
 
-There are two distinct things: **glin the tool** (one codebase, versioned,
-installed once, shared across every KB) and **a knowledge base** (data for one
-project; there will be many). The glin repo holds the CLI source and the
-distributable skill, including the templates stamped into new KBs. A KB is a separate
-data repo. `glin init` stamps a new KB from templates.
-
-### 5.4 Ownership: the three homes
+There are two distinct things: **glin the tool** (one codebase, versioned)
+and **a knowledge base** (data for one project; there will be many).
+The glin repo holds the CLI source and the distributable skill, including the templates stamped into KBs.
+A KB is a separate data repo, with its own copy of the skill installed.
 
 Every piece of "how it works" lives in exactly one of three places, decided by two
 questions in order:
@@ -339,126 +365,210 @@ questions in order:
    (ships with glin, safe to refresh on upgrade). If KB-specific → **the
    human-owned sections of the KB's `AGENTS.md`** (never overwritten).
 
-Always-resident tool-owned content lives in a **managed, delimited block** inside
-each KB's `AGENTS.md` (`<!-- BEGIN GLIN -->` … `<!-- END GLIN -->`, the same
-marker pattern beads uses), regenerated on `upgrade`; the human owns everything
-outside the markers.
+Tool-owned content has two forms:
 
-The operative test remains **ownership: who may overwrite what.** `glin upgrade`
-refreshes the managed `AGENTS.md` block, and never
-touches human-owned `AGENTS.md` sections. Layout, core frontmatter keys, and link
-mechanics stay convention (not per-KB config) — they just ship via the managed
-block so non-glin agents can discover them.
+- **The managed block** inside each KB's `AGENTS.md` (`<!-- BEGIN GLIN -->` … `<!-- END GLIN -->`,
+  the marker pattern beads uses) is always-resident context.
+  It carries the structural invariants any agent needs (layout, node types and frontmatter, links and citations,
+  `index.md` navigation, immutability), behaviour posture, and the tool manifest.
+  It is kept lean because it is always loaded.
+- **The skill** holds detailed procedures (fetching, extracting, discovering, and later curating),
+  loaded on demand.
 
----
+The human-owned part of `AGENTS.md` is a thin layer: topic, purpose and scope,
+the emergent organization of that KB's `wiki/`, per-KB frontmatter extensions, key sources, and working notes.
 
-## 6. Instruction & config files
+The operative test is **ownership: who may overwrite what.** `glin upgrade` refreshes the managed block,
+the extractor definitions and the installed skill, and never touches human-owned content.
 
-- **KB `AGENTS.md`** (per-KB). A thin human layer — topic/purpose/scope, the
-  emergent organization of that KB's `wiki/`, any per-KB frontmatter extensions,
-  the source-image eager/lazy policy, key-source inventory, and working notes —
-  plus a **glin-managed delimited block** at the bottom (refreshed on `upgrade`)
-  carrying the structural invariants a non-glin agent needs: layout, `raw/` /
-  `sources/` as glin-maintained read-only cite targets, `wiki/` as partly
-  tool-maintained, node types and frontmatter, kb-root links and `# Citations`,
-  `index.md` navigation, `okf_version`, and a link to the OKF spec. The managed
-  block reiterates the OKF-shaped rules an agent must follow; it does not require
-  reading the external spec.
+### 5.5 Commands
 
-Detailed *procedures* (fetching, extracting, curating, health checks) live in
-**skills**, loaded on demand, not in the always-resident prompts.
+`fetch`, `read`, `search`, `index` (alias `reindex`) and `web-search` are plain mechanical commands.
+`--help` on each command has the detail; these are the contracts that matter for future changes.
 
----
+- **`init`** stamps a KB from the skill's templates.
+  It never overwrites human content: it appends to an existing `AGENTS.md` or `CLAUDE.md`
+  and keeps an existing `index.md`.
+  It refuses a KB that already has a glin block.
+- **`upgrade`** first updates the installed skill through `npx skills`.
+  If the bundle changed, it re-runs the new bundle so stamping uses the new templates.
+  Then it restamps the managed block and extractor definitions.
+  If the skill can't be updated (no `npx`, offline, not installed with `npx skills`), it warns and still restamps.
+  Pi-era KBs are migrated by hand.
+- **`extract prepare <archive> <output>`** validates the paths and the archive, including `meta.json`,
+  so a broken archive fails before any model call.
+  It stages the input (raw HTML, or unpdf text for a PDF) in a work directory under `.glin/work/`.
+  A repeat prepare resets that archive's job.
+- **`extract finish <workDir>`** turns body and fields into a source node:
+  frontmatter from `meta.json` plus fields, eager asset adoption (§4.8), image-reference validation.
+  - `output` may be an explicit `.md` path, or a directory under `sources/` when the title isn't known.
+    For a directory, finish reuses an existing source there that came from the same archive;
+    otherwise it names the file from the body's H1.
+  - Finish never overwrites a source from a different archive, nor one with no `raw` (hand-made or older).
+    Same-archive re-extraction overwrites.
+    New files are created exclusively, so parallel extractions with the same title can't lose a source.
+  - On failure, the work directory is kept for inspection.
+- **`extract run <archive> <output> [--model]`** is the Pi driver.
+  It runs prepare, two tool-less `pi --print` calls (body, then fields), and finish.
+  It fails straight after the body call when the reply has no H1.
 
-## 7. Tech stack & repo conventions
+**Output convention.** If a command's product is a **document**, print it raw to stdout (`read`);
+if its product is a **record of an action**, print JSON to stdout (`fetch`, `extract`).
+Human logs, progress and warnings go to stderr, keeping stdout cleanly machine-parseable for the calling agent.
+`search` prints a markdown listing by default (a document); `--json` is the record form.
+JSON field names are camelCase, including `raw/**/meta.json`. YAML frontmatter is a separate vocabulary
+(OKF: `resource`, `okf_version`, …). Provider request bodies (e.g. Exa) keep the provider's names.
 
-- **TypeScript / Node.**
-- **One binary, subcommands:** `glin fetch | read | search | reindex | backlinks |
-  init | upgrade`. One thing to install and version; one `--help` surface.
-- **Thin commands over a reusable `lib/`.** Subcommands are wrappers; the logic
-  lives in library functions so the same logic is reusable when glin is embedded.
-- **Language-agnostic invocation.** The agent calls glin by shelling out, so every
-  command must be legible and usable from a plain terminal with clear `--help`.
-- **Few dependencies; sensible defaults.**
+### 5.6 How it's used
 
-For the repo layout, see [guest-architecture.md](guest-architecture.md#repo-layout-after).
-
----
-
-## 8. Command surface
-
-### 8.1 stdout / stderr convention
-
-A convention worth applying to every command: if a command's product is a
-**document**, print it raw to stdout (`read`); if its product is a **record of an
-action**, print JSON to stdout (`fetch`). Human logs/progress go to stderr, keeping
-stdout cleanly machine-parseable for the calling agent. `search` prints a
-markdown listing by default (a document); `--json` is the record form.
-
-JSON field names are camelCase, including `raw/**/meta.json` (the fetch record
-without `archivePath`). YAML frontmatter is a separate vocabulary (OKF:
-`resource`, `okf_version`, …) and is not JSON. Provider request bodies (e.g. Exa)
-keep the provider's names.
-
-### 8.2 Planned
-
-- **`glin init`** / **`glin upgrade`** — see [guest-architecture.md](guest-architecture.md#commands).
-- **`glin read <url>`** — read a single article from the web to stdout.
-- **`glin fetch <url>`** — fetch a single article from the web into `raw/`.
-- **`glin reindex`** — regenerate `index.md` files from frontmatter summaries.
-- **`glin backlinks`** — rebuild the backlinks cache.
-- **`glin search <query>`** — full-text search over `sources/` and `wiki/`.
-
----
-
-## 9. Skills
-
-Skills are on-demand, progressively-disclosed prompt
-packages (a `SKILL.md` plus optional files) loaded only when relevant, so detailed
-procedures don't burden always-resident context.
-glin ships as one umbrella skill; see [guest-architecture.md](guest-architecture.md).
-
-Planned procedures:
-
-- **Fetch articles**. Encodes the "ingest a listing page's articles"
-  routine: its number-one job is the **routing rule** — use `glin read` for the
-  index/reference pages, `glin fetch` only for articles being added as sources,
-  and *never* fetch the index page.
-- **Extraction**. Turns a `raw/` archive into a `sources/`
-  node — the first point where the agent's judgment does the real work.
-  See [guest-architecture.md](guest-architecture.md) for the protocol.
-- **Curation / index authoring, health-checks / "linting"** (future). Maintaining
-  the wiki, rolling up indexes, finding inconsistencies, imputing gaps, proposing
-  new article candidates and connections.
-
----
-
-## 10. Workflows
+- **Setup.** The human runs `git init` and `npx skills add <owner>/glin` in a new directory,
+  opens Claude Code or Codex there, and asks for a glin KB. The agent runs `glin init`.
+- **Everyday use.** The agent invokes glin as `node .agents/skills/glin/scripts/glin.mjs <cmd>`;
+  the managed block and the extractor definitions name that fixed KB-relative path.
+- **Extraction in Claude Code and Codex.** The main agent dispatches the `glin-extractor` subagent per archive
+  with a two-line task (archive, output), several in parallel, and gets back one line each.
+- **Extraction in Pi.** When `PI_CODING_AGENT` is set, the agent runs `glin extract run` per archive instead.
+- **Fallback.** In a harness with neither, the main agent does the middle step itself,
+  giving up "raw input stays out of the main context".
 
 The end-to-end loop, mostly agent-driven:
 
-1. **Fetch.** Read an index page, select article links, confirm, fetch each into
-   `raw/`.
-2. **Extract.** Turn raw archives into faithful `sources/` nodes (extraction
-   skill).
-3. **Curate.** Summarize, write and organize wiki articles, cite sources, maintain
-   indexes and links.
-4. **Q&A.** Ask complex questions against the KB; the agent navigates
-   structurally and reads what it needs.
-5. **Output.** Render answers as markdown, slides (e.g. Marp), or plots rather than
-   terminal text.
-6. **Write-back.** File useful outputs back into the wiki so explorations "add up"
-   and enhance future queries.
-7. **Health checks.** Periodic LLM passes for data integrity and new-connection
-   discovery.
+1. **Fetch.** Read an index page (`glin read`), select article links, confirm, fetch each into `raw/` (`glin fetch`).
+   Never fetch the index page itself as a source.
+2. **Extract.** Turn raw archives into faithful `sources/` nodes.
+3. **Curate.** Summarize, write and organize wiki articles, cite sources, maintain indexes and links.
+4. **Q&A.** Ask complex questions against the KB; the agent navigates structurally and reads what it needs.
+5. **Output.** Render answers as markdown, slides (e.g. Marp), or plots rather than terminal text.
+6. **Write-back.** File useful outputs back into the wiki so explorations "add up" and enhance future queries.
+7. **Health checks.** Periodic LLM passes for data integrity and new-connection discovery.
+
+### 5.7 Coupling
+
+- glin imports nothing from Pi. The coupling is the `pi` CLI flags used by `extract run`.
+- Claude Code: the agent-definition format (`.claude/agents/*.md`), the `haiku` alias, `CLAUDE.md` import syntax.
+- Codex: the agent TOML format (`.codex/agents/*.toml`), a model slug, `spawn_agent` dispatch.
+- `npx skills`: install layout and its `add` / `update` behaviour.
+- Within the repo, commands are thin wrappers over `src/lib`, and `src/lib` does not depend on `src/commands`.
+
+### 5.8 Implementation notes
+
+- **TypeScript / Node, one binary with subcommands.** One thing to install and version; one `--help` surface.
+  The agent calls glin by shelling out, so every command must be legible from a plain terminal.
+  Few dependencies.
+- **The bundle is committed.** `npx skills add` installs straight from git, so the built `glin.mjs` lives in the repo.
+  `npm run check-bundle` rebuilds, compares against the staged bundle, then smoke-runs it.
+  Only the version string from `package.json` is inlined; bundled libraries are devDependencies.
+- **Templates and prompts are read from the skill directory at runtime**, not inlined,
+  so the stamped content is whatever the installed skill holds.
+- **The stamp hash covers the rendered managed block and both extractor definitions.**
+  It contains nothing KB-specific, so two KBs stamped by the same glin match.
+  The check runs once per command, from a hook in `cli.ts` that skips `init` and `upgrade`.
+- **Extractor definitions are generated from one source.**
+  A harness-neutral protocol wrapper plus the shared prompts,
+  with a per-harness sentence for file tools (Claude keeps "Bash only for the glin script").
+  The Codex TOML uses a multi-line string so it diffs line by line.
+- **The prompts are content rules only.**
+  Each consumer (`extract run`, the extractor wrapper, the inline flow) supplies its own I/O framing,
+  so the rules have one source and the framing can't contradict them.
+
+### 5.9 What glin deliberately does not do
+
+- No agent loop, no model SDK, no API keys for extraction.
+- No content-extraction heuristics in code (§5.3).
+- No stamping of harness permission settings.
+- No hooks or code-level enforcement of `raw/`/`sources/` immutability; that is prompt plus git.
+- No mechanical faithfulness check yet.
+- No npm publish.
 
 ---
 
-## 11. Deferred & future directions
+## 6. Tradeoffs accepted
+
+- Losing the system-prompt override (the agent keeps its harness's coding framing),
+  in exchange for working in any harness that reads `AGENTS.md`.
+- Batch extraction costs main-agent context (a few hundred tokens per page),
+  in exchange for using the harness's own subagents and subscription.
+  Headless-CLI batch drivers are the escape hatch.
+- Prompt-only enforcement of `raw/`/`sources/` immutability, backed by git, rather than stamping hooks or settings.
+- Very large raw pages may be read in chunks and truncated until extraction input is reduced,
+  and nothing mechanical checks faithfulness yet.
+- A committed build artifact, in exchange for `npx skills add` working straight from git.
+- The extractor model for Claude Code and Codex is fixed in stamped files that `upgrade` overwrites,
+  rather than introducing configuration.
+- Three driver surfaces (Claude agent format, Codex agent format, `pi` CLI flags),
+  each small and fairly stable, in exchange for extracting through whichever harness is in use.
+- A skill copy per KB, in exchange for no collisions with the user's global skills.
+- The extractor has unrestricted shell access while it reads untrusted web content.
+  Revisit alongside harness permission settings.
+
+---
+
+## 7. Alternatives considered
+
+- **Host: a glin binary embedding Pi via its SDK.** Version control, one install, in-process batch extraction
+  with zero main-context cost, exact prompt control.
+  Rejected because it makes glin an agent product to maintain, and forces users off the harness and subscription they already use.
+- **All extraction through each harness's headless CLI** (`claude -p`, `codex exec`, `pi --print`).
+  Tool-less everywhere and no main-context cost, but couples glin to three CLIs' flags and auth,
+  and nested `codex exec` inside Codex's sandbox is unverified. Kept as future work for batch use.
+- **MCP server.** Typed tools in every harness, and MCP sampling would solve the LLM call,
+  but neither Claude Code nor Codex supports sampling, and a long-lived server replaces a CLI that already works.
+- **Several skills** (fetch, extract, discover). Sharper triggering, but each needs the script
+  (duplication or fragile sibling paths) and multiplies collision risk.
+- **Rewriting the scripts in Python** (`uv run --script`). Self-contained, but needs python3 and uv,
+  and rewrites a tested codebase for no user-visible gain; the esbuild bundle is just as self-contained.
+- **A readability library in `fetch`.** Rejected by the code-vs-judgment boundary (§5.3).
+
+---
+
+## 8. Harness facts relied on
+
+These are facts about outside tools, checked on the dates given. Recheck them when a harness changes.
+
+- **`npx skills` (1.9.1, 2026-12-01).** A default install for Claude Code and Codex
+  creates one real directory at `.agents/skills/glin` and a symlink at `.claude/skills/glin`.
+  `npx skills update glin -p -y` doesn't prompt, but skips skills installed from a local path,
+  so `upgrade` reinstalls those with `npx skills add`.
+- **Claude Code (2026-11-30).** A subagent's `tools` field selects tools but can't restrict Bash commands;
+  that needs permissions or hooks.
+  [Subagent docs](https://code.claude.com/docs/en/sub-agents#restrict-which-tools-a-subagent-can-use),
+  [tools reference](https://code.claude.com/docs/en/tools-reference#configure-tools-with-permission-rules-and-hooks).
+  Claude Code reads `AGENTS.md` only when no `CLAUDE.md` exists, hence the stamped `CLAUDE.md` import.
+- **Codex (2026-11-30).** Custom agents are `.codex/agents/*.toml` with `name`, `description`, `model`
+  and `developer_instructions`.
+  They inherit the parent's sandbox and approval settings, and its reasoning effort unless `model_reasoning_effort` is set,
+  so the extractor pins an effort (Luna doesn't support `ultra`).
+  [Custom agents](https://learn.chatgpt.com/docs/agent-configuration/subagents#custom-agents),
+  [models](https://learn.chatgpt.com/docs/models).
+  Project agents may only be offered in a trusted project.
+  Network is off by default in `workspace-write`, which affects `fetch` and `read`
+  ([network access](https://learn.chatgpt.com/docs/agent-approvals-security#network-access)).
+- **Pi (1.7.0, 2026-12-01).** `PI_CODING_AGENT=true` is set for child processes.
+  `pi --print` reads piped stdin as the prompt.
+  An empty `--append-system-prompt` skips `APPEND_SYSTEM.md` discovery (also in 0.73.1); this is undocumented behaviour.
+  Pi still adds a `<cwd>` section to the system prompt.
+- **MCP sampling** is supported by neither Claude Code nor Codex (2026-11-30).
+
+---
+
+## 9. Extraction future work
+
+- Reduce HTML noise in extraction input (reduced HTML, not markdown), so large pages fit harness read limits.
+- A mechanical faithfulness check in `extract finish`, e.g. output n-gram overlap with the input.
+- Pipeline state: which archives are pending or failed.
+- Batch drivers: `extract run` for `claude -p` and `codex exec`, plus `--pending -j N`.
+- Documented harness permission settings for unattended runs, and with them a narrower extractor shell.
+- Choosing the source `type` beyond `Article`/`Paper`.
+
+---
+
+## 10. Deferred & future directions
 
 Deliberately not built yet, with the seam that anticipates each:
 
-- **Curation skills.**
+- **Curation skills** — index authoring, health checks ("linting"), finding inconsistencies, imputing gaps,
+  proposing new article candidates and connections.
+- **Backlinks and move/repair, and a `doctor` broken-link check** — backstops for link integrity (§4.6).
 - **Media ingestion (audio / video; linked PDFs)** — direct PDF fetch targets are
   supported (`document.pdf` + `meta.json`; extract via unpdf → `type: Paper`).
   PDFs/audio/video linked from HTML pages are still only reported in `linkedMedia`
@@ -469,14 +579,10 @@ Deliberately not built yet, with the seam that anticipates each:
   whether a stripped `read` of an index is small enough for the agent to read
   directly. Recurring difficulty there is the signal to build it.
 - **Embedding / vector search** — only if structural retrieval proves insufficient.
-- **A web UI.** Reading and
-  rendering can be fully static; only write-back and curation need something
-  running, and that "something" is currently the user's on-demand agent, not a
-  persistent server. A server with a web front-end is optional sugar layered on
-  top, deferred until the CLI-plus-TUI loop reveals what it actually needs.
+- **A web UI.** Reading and rendering can be fully static; only write-back and curation need something
+  running, and that "something" is the user's on-demand agent, not a persistent server.
+  A server with a web front-end is optional sugar, deferred until real use shows what it needs.
 - **Obsidian (or other) as a viewer** — a strong candidate for browsing the
   rendered KB, consistent with Karpathy's setup; not required by the design.
 - **Synthetic data generation / fine-tuning** — Karpathy's far-future idea of
   putting the KB "into the weights"; noted, not pursued.
-- **Publishing glin for others** — a latent ambition; the tooling/data separation
-  and convention discipline keep this open without front-loading it.
