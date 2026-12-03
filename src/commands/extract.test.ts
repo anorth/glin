@@ -12,6 +12,7 @@ const ARCHIVE = "raw/example.com/blog-my-post";
 const DIRECTORY = "sources/example.com";
 const OUTPUT = "sources/example.com/My Post.md";
 const HTML = "<html><body><h1>Hi</h1><p>Body</p></body></html>";
+const REDUCED_HTML = "<html>\n<body>\n<h1>Hi</h1>\n<p>Body</p></body></html>";
 let kbRoot: string;
 
 afterEach(async () => {
@@ -153,7 +154,7 @@ describe("pi driver", () => {
       ]);
       expect(calls[0].stdin).toBe([
         `<file name="${ARCHIVE}/index.html">`,
-        HTML,
+        REDUCED_HTML,
         "</file>",
         "",
         "Extract the main content of this HTML page into faithful markdown.",
@@ -272,7 +273,7 @@ describe("custom CLI driver", () => {
       const htmlPrompt = await readFile(join(SKILL_ROOT, "prompts/extract-html.md"), "utf8");
       const summaryPrompt = await readFile(join(SKILL_ROOT, "prompts/summary.md"), "utf8");
       expect(calls[0].stdin).toBe([
-        htmlPrompt.trimEnd(), "", `<file name="${ARCHIVE}/index.html">`, HTML, "</file>", "",
+        htmlPrompt.trimEnd(), "", `<file name="${ARCHIVE}/index.html">`, REDUCED_HTML, "</file>", "",
         "Extract the main content of this HTML page into faithful markdown.", BODY_CUE,
       ].join("\n"));
       expect(calls[1].stdin).toBe([

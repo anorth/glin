@@ -50,11 +50,23 @@ function finish(job: ExtractPrepared) {
 }
 
 describe("extraction protocol", () => {
+  it("reduced staging preserves raw", async () => {
+    await setup();
+    const raw = Buffer.from('<html><head><style>body {color: red}</style></head><body><p class="text">Body</p><!-- comment --><img src="images/chart.png" width="500"></body></html>');
+    const rawPath = join(kbRoot, ARCHIVE, "index.html");
+    await writeFile(rawPath, raw);
+    const job = await prepare();
+    expect(await readFile(join(kbRoot, job.input), "utf8")).toBe(
+      '<html>\n<head></head>\n<body>\n<p>Body</p><img src="images/chart.png"></body></html>',
+    );
+    expect(await readFile(rawPath)).toEqual(raw);
+  });
+
   it("HTML parity and assets", async () => {
     await setup({ author: "Ada Lovelace", publication: "Example Journal" });
     const job = await prepare();
     expect(job.kind).toBe("html");
-    expect(await readFile(join(kbRoot, job.input), "utf8")).toBe(HTML);
+    expect(await readFile(join(kbRoot, job.input), "utf8")).toBe("<html>\n<body>\n<h1>Hi</h1>\n<p>Body</p></body></html>");
     await writeMiddle(job, "# My Post\n\n![chart](images/chart.png)\n\nParagraph.", {
       description: "  A short\n navigation description.  ", author: "Wrong Author", publication: "Wrong Pub",
     });

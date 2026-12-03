@@ -10,6 +10,7 @@ import {
   parseHtml,
   readCanonicalUrl,
   readTitle,
+  reduceHtmlForExtraction,
   rewriteImageTags,
   rewriteStylesheetLinks,
   serializeHtml,
@@ -17,6 +18,87 @@ import {
 } from "./html.js";
 
 const BASE_URL = "http://127.0.0.1:8080/blog/post/";
+
+describe("reduceHtmlForExtraction", () => {
+  it("non-content elements and head", () => {
+    const reduced = reduceHtmlForExtraction(`<!doctype html><html><head>
+      <title>A title</title><meta charset="utf-8"><meta name="author" content="Ada">
+      <meta property="og:title" content="A title"><meta name="empty">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'">
+      <link href="style.css"><style>body {color:red}</style></head><body>
+      <!-- hidden comment --><script>alert(1)</script><script type="application/ld+json">{}</script>
+      <noscript>Fallback</noscript><template><p>Template</p></template><svg><text>Icon</text></svg>
+      <nav>Navigation</nav><header>Header</header><main><p>Article</p></main>
+      <aside>Aside</aside><footer>Footer</footer><section>Comments</section></body></html>`);
+    const root = parseHtml(reduced);
+    expect(reduced).not.toMatch(/<!--|<script|<style|<link|<noscript|<template|<svg|http-equiv/i);
+    expect(root.querySelector("head")?.querySelectorAll("title, meta").map((el) => el.toString())).toEqual([
+      "<title>A title</title>", '<meta name="author" content="Ada">',
+      '<meta property="og:title" content="A title">',
+    ]);
+    for (const tag of ["nav", "header", "main", "aside", "footer", "section"]) {
+      expect(root.querySelector(tag)).not.toBeNull();
+    }
+  });
+
+  it("content attributes and verbatim URLs", () => {
+    const html = `<html lang="en" class="page"><body id="main" data-value="x">
+      <img SRC='images/a&amp;b%20c.png?x=1&amp;y=2' alt="A &amp; B" title="Figure" srcset="other.png 2x" width="600">
+      <a href='https://example.test/a?x=1&amp;y=2#part' onclick="bad()">Link</a>
+      <meta name="author" property="article:author" content="Ada">
+      <time datetime="2026-12-03">Today</time><ol start="3"><li>Third</li></ol>
+      <table><tr><td colspan="2" rowspan="3">Cell</td></tr></table></body></html>`;
+    const before = parseHtml(html);
+    const reduced = reduceHtmlForExtraction(html);
+    const after = parseHtml(reduced);
+    expect(reduced).not.toMatch(/class=|id=|data-value=|srcset=|width=|onclick=/);
+    for (const [selector, attributes] of [
+      ["html", ["lang"]], ["img", ["src", "alt", "title"]], ["a", ["href"]],
+      ["meta", ["name", "property", "content"]], ["time", ["datetime"]],
+      ["ol", ["start"]], ["td", ["colspan", "rowspan"]],
+    ] as const) {
+      for (const attr of attributes) {
+        expect(after.querySelector(selector)?.getAttribute(attr)).toBe(before.querySelector(selector)?.getAttribute(attr));
+      }
+    }
+    expect(reduced).toContain('SRC="images/a&amp;b%20c.png?x=1&amp;y=2"');
+    expect(reduced).toContain('href="https://example.test/a?x=1&amp;y=2#part"');
+  });
+
+  it("literal pre and textarea", () => {
+    const pre = '\r\n  <code>one\t two\r\n\r\n   three &amp; four</code>\r\n  ';
+    const textarea = '\r\n  <p>literal markup</p>\r\n\r\n\tend  ';
+    const reduced = reduceHtmlForExtraction(`<body><pre class="code">${pre}</pre><textarea rows="4">${textarea}</textarea></body>`);
+    expect(reduced.match(/<pre>([\s\S]*?)<\/pre>/)?.[1]).toBe(pre);
+    expect(reduced.match(/<textarea>([\s\S]*?)<\/textarea>/)?.[1]).toBe(textarea);
+  });
+
+  it("body text and inline spacing", () => {
+    const html = `<html><body><nav> Home <a href="/">Index</a> </nav>
+      <h1>Title</h1> <p>Some <em>emphasis</em> <strong>and strength</strong>.</p>
+      <script>Discard this</script><style>and this</style><noscript>fallback</noscript>
+      <template>template</template><svg><text>icon</text></svg>
+      <blockquote>Quoted text</blockquote> <ul><li>First</li> <li>Second</li></ul>
+      <table><tr><td>Left</td> <td>Right</td></tr></table> <footer>Done</footer></body></html>`;
+    const before = parseHtml(html);
+    for (const el of before.querySelectorAll("script, style, noscript, template, svg")) el.remove();
+    const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+    expect(normalize(parseHtml(reduceHtmlForExtraction(html)).querySelector("body")!.text)).toBe(
+      normalize(before.querySelector("body")!.text),
+    );
+  });
+
+  it("minified block boundaries", () => {
+    const html = "<html><body><div><h1>Title</h1><p>First <em>paragraph</em>.</p><ul><li>One</li><li>Two</li></ul><table><tr><td>Cell</td></tr></table></div></body></html>";
+    const reduced = reduceHtmlForExtraction(html);
+    expect(reduced.split("\n")).toEqual([
+      "<html>", "<body>", "<div>", "<h1>Title</h1>", "<p>First <em>paragraph</em>.</p>",
+      "<ul>", "<li>One</li>", "<li>Two</li></ul>", "<table>", "<tr>",
+      "<td>Cell</td></tr></table></div></body></html>",
+    ]);
+    expect(Math.max(...reduced.split("\n").map((line) => line.length))).toBeLessThan(html.length);
+  });
+});
 
 const FIXTURE_HTML = `<!DOCTYPE html>
 <html><head>

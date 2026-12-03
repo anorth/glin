@@ -1,4 +1,4 @@
-import { parse, type HTMLElement } from "node-html-parser";
+import { parse, HTMLElement, type Node } from "node-html-parser";
 import { parseMediaType } from "./http.js";
 
 const PDF_EXT = /\.pdf(?:$|[?#])/i;
@@ -24,6 +24,56 @@ export interface LinkedMediaItem {
 
 export function parseHtml(html: string): HTMLElement {
   return parse(html, PARSE_OPTIONS);
+}
+
+const EXTRACTION_ATTRIBUTES = new Set([
+  "href", "src", "alt", "title", "name", "property", "content", "datetime",
+  "colspan", "rowspan", "start", "lang",
+]);
+const EXTRACTION_BLOCKS = new Set([
+  "html", "head", "body", "address", "article", "aside", "blockquote", "caption",
+  "dd", "details", "dialog", "div", "dl", "dt", "fieldset", "figcaption", "figure",
+  "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr",
+  "li", "main", "menu", "nav", "ol", "p", "pre", "section", "summary", "table",
+  "tbody", "td", "tfoot", "th", "thead", "tr", "ul",
+]);
+
+/** Remove non-content markup without selecting an article or changing archived HTML. */
+export function reduceHtmlForExtraction(html: string): string {
+  // Treat textarea as raw text here too; changing parseHtml would also change fetch.
+  const root = parse(html, {
+    ...PARSE_OPTIONS,
+    blockTextElements: { ...PARSE_OPTIONS.blockTextElements, textarea: true },
+  });
+  stripStyleElements(root);
+  for (const el of root.querySelectorAll("script, link, noscript, template, svg")) el.remove();
+  for (const el of root.querySelectorAll("meta")) {
+    if (el.getAttribute("http-equiv")?.trim().toLowerCase() === "content-security-policy") el.remove();
+  }
+  for (const head of root.querySelectorAll("head")) {
+    for (const child of head.children) {
+      if (child.localName === "title") continue;
+      if (child.localName === "meta" && child.hasAttribute("content")
+        && (child.hasAttribute("name") || child.hasAttribute("property"))) continue;
+      child.remove();
+    }
+  }
+
+  function serialize(node: Node): string {
+    if (!(node instanceof HTMLElement)) return node.toString().replace(/[\t\n\f\r ]+/g, " ");
+    const tag = node.rawTagName;
+    if (!tag) return node.childNodes.map(serialize).join("");
+    for (const attr of Object.keys(node.rawAttributes)) {
+      if (!EXTRACTION_ATTRIBUTES.has(attr.toLowerCase())) node.removeAttribute(attr);
+    }
+    const start = `${EXTRACTION_BLOCKS.has(node.localName) ? "\n" : ""}<${tag}${node.rawAttrs ? ` ${node.rawAttrs}` : ""}>`;
+    if (node.isVoidElement) return start;
+    // Do not normalize, reparse, or insert line breaks inside literal content.
+    const content = node.localName === "pre" || node.localName === "textarea"
+      ? node.innerHTML : node.childNodes.map(serialize).join("");
+    return `${start}${content}</${tag}>`;
+  }
+  return serialize(root).trim();
 }
 
 export function resolveUrl(href: string, baseUrl: string): string {

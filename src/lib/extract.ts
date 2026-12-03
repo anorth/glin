@@ -6,6 +6,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { adoptSourceAssets, findInvalidSourceImageRefs } from "./assets.js";
 import { isConceptMarkdown } from "./concepts.js";
 import { parseFrontmatter } from "./frontmatter.js";
+import { reduceHtmlForExtraction } from "./html.js";
 import { requireBaseDir } from "./kb.js";
 import { SKILL_ROOT } from "./paths.js";
 import { extractPdfText } from "./pdf.js";
@@ -96,10 +97,10 @@ async function inspectExtractArchive(
   };
 }
 
-/** Stage raw HTML or the PDF's text layer; content selection belongs to the agent. */
+/** Stage reduced HTML or the PDF's text layer; content selection belongs to the agent. */
 async function readExtractInput(archive: ExtractArchive): Promise<string> {
   if (archive.kind === "html") {
-    return readFile(join(archive.archivePath, "index.html"), "utf8");
+    return reduceHtmlForExtraction(await readFile(join(archive.archivePath, "index.html"), "utf8"));
   }
   const text = await extractPdfText(new Uint8Array(await readFile(join(archive.archivePath, "document.pdf"))));
   if (!text) {

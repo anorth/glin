@@ -405,7 +405,10 @@ and the installed skill, and never touches human-owned content.
   Pi-era KBs are migrated by hand.
 - **`extract prepare <archive> <directory>`** validates the paths and the archive, including `meta.json`,
   so a broken archive fails before any model call.
-  It stages the input (raw HTML, or unpdf text for a PDF) in a work directory under `.glin/work/`.
+  It stages reduced HTML, or unpdf text for a PDF, in a work directory under `.glin/work/`.
+  HTML reduction removes non-content markup and attributes and adds line breaks at block boundaries,
+  preserving content structure, literal preformatted text, and image paths; article selection remains the LLM's job.
+  The raw archive stays untouched.
   A repeat prepare resets that archive's job.
 - **`extract finish <workDir>`** turns body and fields into a source node:
   frontmatter from `meta.json` plus fields, eager asset adoption (§4.8), image-reference validation.
