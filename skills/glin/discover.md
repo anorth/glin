@@ -34,10 +34,14 @@ Requires `EXA_API_KEY` in the environment.
 1. **Search.** Use the harness's built-in web search.
    For the Exa fallback, run `glin web-search "<research request>"`, adding domain or date flags when relevant.
 2. **Judge.** Pick URLs from titles and snippets. Discard listicles, SEO pages, and off-topic hits.
-3. **Confirm** the shortlist when it is more than a couple of URLs. Stop for the user unless they said not to.
+3. **Confirm** the shortlist when it is more than a couple of URLs, saying that extraction will follow unless opted out.
+   Stop for the user unless they said not to; this checkpoint covers both fetching and extraction.
 4. **Fetch** each chosen URL with `glin fetch <url>`. Use `--group` when several sources share a domain but not a publication.
 
 ## Boundary
 
 Snippets, titles, and highlights are **triage only**. Never copy them into `raw/` or `sources/`.
-Archive a chosen URL with `glin fetch`; extract from that archive if asked.
+Fetch the whole chosen set before extracting the successfully fetched archives via [extract.md](extract.md),
+including its indexing and one-line results. Report failed fetches without extracting them;
+neither fetch nor extraction failures stop the rest of the batch.
+This is the default unless the user asks only to fetch, archive or download, or explicitly says not to extract.

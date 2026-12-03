@@ -43,7 +43,7 @@ If `PI_CODING_AGENT` is set, read [pi.md](pi.md).
 
 | Task | Procedure or command |
 | --- | --- |
-| Fetch an article/PDF URL, or select articles from an index page | [fetch.md](fetch.md) |
+| Fetch, grab, add or save articles/PDFs, or select articles from an index page | [fetch.md](fetch.md) |
 | Discover sources for a topic without a URL | [discover.md](discover.md) |
 | Extract archived material into sources/ | [extract.md](extract.md) |
 | Set up a KB | `glin init [directory]` |
@@ -51,5 +51,6 @@ If `PI_CODING_AGENT` is set, read [pi.md](pi.md).
 | Search sources/ and wiki/ | `glin search "<query>"` |
 | Regenerate navigation after changing nodes | `glin index` (alias `reindex`) |
 
-Fetching archives originals into `raw/`; extraction into `sources/` is a separate step.
+Fetching archives originals into `raw/`; by default, follow with extraction into `sources/` and `glin index`.
+Skip extraction when the user asks only to fetch, archive or download, or explicitly says not to extract.
 Use `glin read` for pages you only need to inspect, such as listings.

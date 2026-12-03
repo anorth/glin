@@ -1,7 +1,8 @@
 # Extract sources from raw archives
 
-Use after material has been fetched into `raw/` and the user asks for citeable `sources/` nodes.
-Extraction is separate from fetching; continue past fetch only when asked.
+Use after material has been fetched into `raw/`: extraction into citeable `sources/` nodes is the default.
+Skip it when the user asks only to fetch, archive or download, or explicitly says not to extract.
+Also use this procedure when the user asks to extract existing archives.
 HTML archives yield `type: Article`; PDF archives yield `type: Paper`.
 
 Run commands from the KB root.
