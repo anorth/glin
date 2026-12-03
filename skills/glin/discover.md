@@ -41,5 +41,4 @@ Requires `EXA_API_KEY` in the environment.
 ## Boundary
 
 Snippets, titles, and highlights are **triage only**. Never copy them into `raw/` or `sources/`.
-Follow [fetch.md](fetch.md#steps)'s batch handover and failure rule,
-applying [SKILL.md](SKILL.md#workflow)'s extraction rule.
+Follow step 5 of [fetch.md](fetch.md#steps) to extract and report back.

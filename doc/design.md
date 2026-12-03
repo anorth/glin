@@ -376,7 +376,8 @@ Tool-owned content has two forms:
 - **The skill** holds workflow and procedures (fetching, extracting, discovering, and later curating),
   loaded on demand.
 
-Pure wiki gardening needs only the managed block. Anything touching `raw/`, `sources/`, setup or glin's tools loads the skill.
+Writing and organizing `wiki/` needs only the managed block.
+Anything touching `raw/`, `sources/`, setup or glin's tools loads the skill.
 
 The human-owned part of `AGENTS.md` is a thin layer: topic, purpose and scope,
 the emergent organization of that KB's `wiki/`, and key sources.

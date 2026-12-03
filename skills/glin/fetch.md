@@ -7,8 +7,9 @@ Use this when the user points you at a **single** article or PDF URL and wants i
 - Use `glin fetch <url>` to fetch the article or PDF.
 
 This will persist the material to disk in `raw/` (HTML archives as `index.html`,
-PDF archives as `document.pdf`). After a successful fetch, apply [SKILL.md](SKILL.md#workflow)'s
-extraction rule and follow [extract.md](extract.md). Report a failed fetch; do not extract it.
+PDF archives as `document.pdf`).
+After a successful fetch, follow [extract.md](extract.md), unless the user opted out of extraction.
+Report a failed fetch and do not extract it.
 Surface any `linkedMedia` as described in step 5 below.
 
 ## Fetching multiple articles from an index or directory page
@@ -48,7 +49,7 @@ many of the articles it links to be fetched.
    sharing a domain with others, so the archives nest sensibly; skip it when the
    domain is itself the publication.
 5. **Extract and report back.** Fetch the whole confirmed set before starting extraction.
-   Apply [SKILL.md](SKILL.md#workflow)'s extraction rule to the successful archives via [extract.md](extract.md).
+   Follow [extract.md](extract.md) for the successful archives, unless the user opted out of extraction.
    Report failed fetches without extracting them; neither fetch nor extraction failures stop the rest of the batch.
    Report extraction results in extract.md's one-line format and regenerate indexes as it directs.
    Summarise what was fetched, and surface anything notable in
@@ -64,4 +65,4 @@ For example, if the user requests that you do not confirm before fetching, then 
 
 ## Scope
 
-Fetch into `raw/`; [SKILL.md](SKILL.md#workflow) governs the handover to extraction and indexing.
+Fetch into `raw/`, then follow [extract.md](extract.md), unless the user opted out of extraction.

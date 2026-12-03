@@ -3,7 +3,7 @@ name: glin
 description: >-
   Build or maintain a glin KB: setup and upgrade, collecting (discover, fetch),
   extracting, searching and indexing. Load for anything writing to raw/ or sources/,
-  or using glin's tools. Pure wiki gardening needs only the KB's AGENTS.md.
+  or using glin's tools. Writing and organizing wiki/ needs only the KB's AGENTS.md.
 ---
 
 # glin
@@ -11,7 +11,7 @@ description: >-
 ## What glin is for
 
 glin provides the mechanical steps for a local, file-based knowledge base.
-You do the reading, writing and judgment; the harness supplies the agent loop.
+You do the reading, writing and judgment.
 The KB's `AGENTS.md` holds the conventions for every edit. This skill holds workflow and procedures.
 Read the relevant procedure before starting. If `PI_CODING_AGENT` is set, also read [pi.md](pi.md).
 
@@ -63,5 +63,5 @@ node .agents/skills/glin/scripts/glin.mjs <cmd>
 
 Node.js 22.19 or newer is required; no package installation is needed.
 Use `glin --help` and `glin <cmd> --help` for options.
-If the skill or `scripts/glin.mjs` is missing, tell the user glin isn't installed or set up properly.
+If `scripts/glin.mjs` is missing, tell the user glin isn't installed or set up properly.
 Suggest `npx skills add anorth/glin`, then `glin init`; do not fetch or extract by other means.

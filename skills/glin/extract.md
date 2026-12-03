@@ -1,6 +1,6 @@
 # Extract sources from raw archives
 
-Use after material has been fetched into `raw/`, following [SKILL.md](SKILL.md#workflow)'s extraction rule.
+Use after material has been fetched into `raw/`, unless the user opted out of extraction.
 Also use this procedure when the user asks to extract existing archives.
 HTML archives yield `type: Article`; PDF archives yield `type: Paper`.
 

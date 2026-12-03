@@ -31,66 +31,71 @@ orientation for both the agent and you. Grow it as you ingest.»
 
 <!-- BEGIN GLIN -->
 <!-- glin-version: {{GLIN_VERSION}} {{GLIN_STAMP}} -->
+[okf]: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
 
 ## Working with this knowledge base
 
-Maintain this personal KB as files, usually versioned with git. Read, write and reorganize with the user;
-favor reversible edits over permission requests. Reserve caution for deleting originals or destructive bulk rewrites.
-Human-owned sections describe this KB. Do not edit this block; `glin upgrade` regenerates it.
-Pure wiki gardening needs only these conventions. For raw/, sources/, setup, upgrade or tools, load `.agents/skills/glin/SKILL.md`.
-If that skill or its `scripts/glin.mjs` is missing, tell the user glin isn't installed or set up properly;
-suggest `npx skills add anorth/glin`, then `glin init`. Do not fetch or extract by other means.
+Maintain this personal knowledge base as files, usually versioned with git.
+Read, write and reorganize with the user, favoring reversible edits over permission requests.
+Reserve caution for irreversible operations such as deleting originals or destructive bulk rewrites.
+Human-owned sections describe this KB's topic and conventions, including the organization of `wiki/`.
+Do not edit this block because `glin upgrade` regenerates it.
+Writing and organizing `wiki/` needs only these conventions.
+For `raw/`, `sources/`, setup, upgrades or tools, load `.agents/skills/glin/SKILL.md`.
+If the skill or its `scripts/glin.mjs` is missing, tell the user glin isn't installed or set up properly.
+Suggest `npx skills add anorth/glin`, then `glin init`, and do not fetch or extract by other means.
 
 ### Three tiers and layout
 
-This KB follows [Open Knowledge Format (OKF) v0.1](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md), extended by glin.
+This KB follows [Open Knowledge Format (OKF) v0.1][okf], extended by glin.
 
-- **`raw/`** — immutable originals: HTML with localized images, PDFs, other media. Never edit originals; cite sources instead.
-- **`sources/`** — faithful markdown, one node per article, paper or episode. Preserve main content; drop noise, never editorialize.
-  Read-only: re-extract to improve. Fetch and extract through glin and its skill; never create or reorganize archives by hand.
-- **`wiki/`** — fluid working space from sources, conversations or direct writing. Reorganize freely.
+- **`raw/`** holds immutable originals, including HTML with localized images, PDFs and other media.
+  Never edit originals, and cite source nodes rather than raw files.
+- **`sources/`** holds a faithful extraction per article, paper or episode, preserving main content and dropping noise.
+  Keep sources as read-only cite targets without rewriting or editorializing, and re-extract to improve them.
+- **`wiki/`** is the working space you can freely build and reorganize from sources, conversations and direct writing.
 
-Immutability follows location, not type; human-owned sections describe wiki organization.
-`assets/` pools media; `index.md` navigates; `AGENTS.md` holds conventions; `CLAUDE.md` imports them; `chats/` may hold discussions.
+Immutability follows location, not type.
+Fetch and extract through glin and its skill rather than creating or reorganizing archives by hand.
+`assets/` pools media, root `index.md` provides navigation, and `chats/` may hold discussion logs or summaries.
+`AGENTS.md` holds conventions that `CLAUDE.md` imports for Claude Code.
 
 ### Nodes, types, and frontmatter
 
-Every concept is markdown with required YAML `type`, `title`, `description`. A good description makes it visible to navigation.
-Its ID is its path minus `.md`, e.g. `wiki/methodology/effect-sizes`.
-
-- **Sources:** `type` is a Title Case content kind (`Article`, `Paper`, `Podcast`, `Video`, `Post`, etc.);
-  also `resource` (canonical URL), `fetched` (YYYY-MM-DD), `raw` (archive path); optional `author`, `publication`.
-- **Wiki:** `type: Wiki`, `timestamp` (YYYY-MM-DD of last meaningful change); optional `tags`.
-
-Tools ignore human-owned frontmatter extensions. `index.md` and optional `log.md` are reserved at every level; no concept frontmatter.
+Every concept is a markdown file with required YAML `type`, `title` and a good `description` for navigation.
+Its concept ID is its path without `.md`, such as `wiki/methodology/effect-sizes`.
+Sources use a Title Case content kind for `type`, such as `Article`, `Paper`, `Podcast`, `Video` or `Post`.
+Sources also require `resource` (canonical URL), `fetched` (YYYY-MM-DD) and `raw` (archive path).
+The source fields `author` and `publication` are optional.
+Wiki pages use `type: Wiki` and `timestamp` (YYYY-MM-DD of the last meaningful change), with optional `tags`.
+Human-owned frontmatter extensions are fine, and tools ignore unrecognized keys.
+`index.md` and optional `log.md` are reserved at every level and must not have concept frontmatter.
 
 ### Links and provenance
 
-Use readable markdown links with KB-root absolute paths, e.g. `[effect sizes](/wiki/methodology/effect-sizes.md)`.
-
-- Cite sources at the foot of wiki nodes under `# Citations`, preferably numbered: `[1] [Title](/sources/example.com/page.md)`.
-  Cite rather than paste; never attribute unsupported claims.
-- Cross-link wiki or source nodes inline with the same form.
-- Repair every inbound link and citation when moving or renaming nodes.
+Use readable markdown links with KB-root absolute paths, like `[effect sizes](/wiki/methodology/effect-sizes.md)`.
+Place citations at the foot of wiki pages under `# Citations`, preferably `[1] [Title](/sources/example.com/page.md)`.
+Cite sources rather than paste their content, and never attribute a claim they do not support.
+Cross-link wiki and source nodes inline, and repair every inbound link and citation when moving or renaming a node.
 
 ### Navigation and retrieval
 
-Start with directory `index.md` maps and descriptions, follow links, then read needed nodes; use grep and `glin search`.
-Search scans source/wiki bodies and frontmatter; no search-index file to read.
-Never hand-edit listings, derived from frontmatter descriptions. Prose above them is yours; its first line rolls up to the parent.
-Only root `index.md` has frontmatter (`okf_version: "0.1"` only); subdirectory indexes have none.
+Start with directory `index.md` maps and descriptions, follow links, then read the nodes needed.
+Use grep or `glin search` to scan source and wiki bodies and frontmatter directly without a search-index file.
+Do not hand-edit index listings because glin generates them from frontmatter descriptions.
+Prose above listings is yours, and glin preserves it and rolls its first line up to the parent.
+Only root `index.md` carries frontmatter, containing `okf_version: "0.1"` and nothing else.
 
 ### Media and assets
 
-Use Mermaid fences for diagrams, LaTeX math for formulas, markdown tables for small tables.
-Images and figures use pooled `assets/` with KB-root absolute paths, e.g. `/assets/abcd123.png`; pooling stabilizes links across moves and deduplicates files.
+Use Mermaid fenced blocks for diagrams, LaTeX math for formulas, and markdown tables for small tables.
+Put images and figures in pooled `assets/`, referenced by KB-root absolute paths such as `/assets/abcd123.png`.
+Pooling keeps references stable across moves and deduplicates files.
 
 ### Tools
 
 From the KB root, `glin <cmd>` means `{{GLIN_COMMAND}} <cmd>`.
-
-- `glin search "<query>"`: case-insensitive AND of literal terms; quote queries. Markdown listing or `--json`.
-- `glin index` (alias `reindex`): regenerate navigation after adding, moving or removing nodes.
-
+Quote `glin search` queries to match all literal terms case-insensitively, with markdown listing or `--json` output.
+Run `glin index` (alias `reindex`) after adding, moving or removing nodes to regenerate navigation.
 If glin warns about the stamp version or stamped files, run `glin upgrade`.
 <!-- END GLIN -->
