@@ -46,7 +46,7 @@ If `PI_CODING_AGENT` is set, read [pi.md](pi.md).
 | Fetch, grab, add or save articles/PDFs, or select articles from an index page | [fetch.md](fetch.md) |
 | Discover sources for a topic without a URL | [discover.md](discover.md) |
 | Extract archived material into sources/ | [extract.md](extract.md) |
-| Set up a KB | `glin init [directory]` |
+| Set up a KB | Follow "Set up a KB" below |
 | Refresh the installed skill and a KB's glin conventions | `glin upgrade [directory]` |
 | Search sources/ and wiki/ | `glin search "<query>"` |
 | Regenerate navigation after changing nodes | `glin index` (alias `reindex`) |
@@ -54,3 +54,16 @@ If `PI_CODING_AGENT` is set, read [pi.md](pi.md).
 Fetching archives originals into `raw/`; by default, follow with extraction into `sources/` and `glin index`.
 Skip extraction when the user asks only to fetch, archive or download, or explicitly says not to extract.
 Use `glin read` for pages you only need to inspect, such as listings.
+
+## Set up a KB
+
+Run `glin init [directory]`, then read the KB's `AGENTS.md`.
+If it has no `«placeholders»`, setup is complete; ask no setup questions.
+Otherwise, ask one short round for missing topic, purpose and scope, optionally including key sources or first URLs.
+Use anything already supplied in the request; do not ask again or wait for optional sources.
+Edit only the human-owned part so no `«placeholders»` remain, including a brief name based on the topic in the title.
+Keep topic, purpose and scope brief; keep "How this wiki is organized" with an empty body until structure emerges.
+State the default source-image policy in one line: `Eager: adopt used source images into assets/.`
+Under "Key sources", record the user's sources or leave the body empty.
+Do not ask about extraction models during setup; [extract.md](extract.md) governs that choice at extraction time.
+If the user offered URLs, you may continue with [fetch.md](fetch.md).

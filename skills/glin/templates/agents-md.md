@@ -2,7 +2,6 @@
 
 <!--
 This file is yours outside the delimited glin-managed block at the bottom.
-Fill in the «placeholders» and grow the human-owned sections as the KB develops.
 `glin upgrade` may refresh only the BEGIN/END GLIN block; it never overwrites
 anything above those markers.
 -->
@@ -19,12 +18,6 @@ anything above those markers.
 to it — the main groupings, where different kinds of node live, any conventions
 particular to this subject. Leave this blank while the shape is still settling.»
 
-## Frontmatter extensions
-
-«Any keys or vocabularies specific to this KB, beyond the core schema in the
-glin-managed block below — e.g. a controlled `tags` list, or an `evidence_level` /
-`study_type` key for research nodes. Optional; omit until you need it.»
-
 ## Source-image handling
 
 «Policy for images that arrive with a source: reference them in place under
@@ -38,11 +31,6 @@ Default: «eager»
 
 «An evolving inventory of the important sources or publications this KB draws on —
 orientation for both the agent and you. Grow it as you ingest.»
-
-## Working notes
-
-«Open questions, things to watch for, naming quirks, ideas for articles to write
-or connections to explore. Scratch space that persists with the KB.»
 
 <!-- BEGIN GLIN -->
 <!-- glin-version: {{GLIN_VERSION}} {{GLIN_STAMP}} -->

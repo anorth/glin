@@ -17,7 +17,7 @@ Does not install the glin skill and does not stamp harness permission settings.
 Safe to rerun: refreshes an existing managed block and fills in missing files.
 Writes stamped files atomically. Malformed glin blocks still fail.
 If a write fails, fix access to the reported path, then rerun glin init.
-Does not run git init. AGENTS.md placeholders are left for you to fill in.`,
+Does not run git init. Complete AGENTS.md with the user; see "Set up a KB" in the glin skill.`,
     )
     .argument("[directory]", "Target directory", ".")
     .action(async (directory: string) => {
@@ -29,7 +29,7 @@ Does not run git init. AGENTS.md placeholders are left for you to fill in.`,
         if (result.stamped.length > 0) {
           console.error(`glin init: wrote ${result.stamped.join(", ")}`);
         }
-        console.error(`Edit AGENTS.md to describe your knowledge base`);
+        console.error(`Complete AGENTS.md with the user; see "Set up a KB" in the glin skill.`);
       } catch (error) {
         const message =
           error instanceof Error ? error.message : "Unknown init error";

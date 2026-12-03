@@ -377,7 +377,7 @@ Tool-owned content has two forms:
   loaded on demand.
 
 The human-owned part of `AGENTS.md` is a thin layer: topic, purpose and scope,
-the emergent organization of that KB's `wiki/`, per-KB frontmatter extensions, key sources, and working notes.
+the emergent organization of that KB's `wiki/`, source-image handling, and key sources.
 
 The operative test is **ownership: who may overwrite what.** `glin upgrade` refreshes the managed block
 and the installed skill, and never touches human-owned content.
