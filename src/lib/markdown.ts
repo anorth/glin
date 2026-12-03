@@ -40,6 +40,20 @@ export function findMarkdownRefs(markdown: string): MarkdownRef[] {
   return refs;
 }
 
+/** Visible body text, without images, link destinations, or reference definitions. */
+export function markdownText(markdown: string): string {
+  function text(node: Root | Root["children"][number] | PhrasingContent): string {
+    if (node.type === "image" || node.type === "imageReference" || node.type === "definition") return "";
+    if (node.type === "break") return "\n";
+    if ("value" in node) return node.value;
+    if (!("children" in node)) return "";
+    const separator = ["root", "blockquote", "list", "listItem", "table", "tableRow", "tableCell"].includes(node.type)
+      ? "\n" : "";
+    return node.children.map(text).join(separator);
+  }
+  return text(parseMarkdown(markdown));
+}
+
 /**
  * Rewrites inline image and link references in a markdown body.
  * Return a new URL from the callback to replace; return undefined to leave unchanged.

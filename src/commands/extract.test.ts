@@ -96,6 +96,10 @@ async function withPi(stub: string | null, fn: () => Promise<void>): Promise<voi
 }
 
 async function runExtractCli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  return extractCli("run", args);
+}
+
+async function extractCli(subcommand: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   const program = new Command();
   program.exitOverride();
   program.option("-b, --base-dir <dir>", "kb");
@@ -112,7 +116,7 @@ async function runExtractCli(args: string[]): Promise<{ code: number; stdout: st
   process.exitCode = 0;
   let code = 0;
   try {
-    await program.parseAsync(["node", "glin", "-b", kbRoot, "extract", "run", ...args], { from: "node" });
+    await program.parseAsync(["node", "glin", "-b", kbRoot, "extract", subcommand, ...args], { from: "node" });
     code = process.exitCode ?? 0;
   } finally {
     log.mockRestore();
@@ -121,6 +125,62 @@ async function runExtractCli(args: string[]): Promise<{ code: number; stdout: st
   }
   return { code, stdout: stdout.join("\n"), stderr: stderr.join("\n") };
 }
+
+const START = "First article paragraph with enough words to establish the beginning.";
+const MIDDLE = "The missing middle paragraph contains important details about the subject.";
+const END = "Last article paragraph with enough words to establish the ending.";
+
+describe("missing blocks CLI", () => {
+  it("finish fails then override writes", async () => {
+    await setup();
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), `<p>${START}</p><p>${MIDDLE}</p><p>${END}</p>`);
+    const prepared = await extractCli("prepare", [ARCHIVE, DIRECTORY]);
+    const job = JSON.parse(prepared.stdout);
+    await writeFile(join(kbRoot, job.body), `# My Post\n\n${START}\n\n${END}`);
+    await writeFile(join(kbRoot, job.fields), JSON.stringify({ description: "A useful article." }));
+    const failure = await extractCli("finish", [job.workDir]);
+    expect(failure).toEqual({ code: 1, stdout: "", stderr: `glin extract finish: 1 blocks missing:\n- <p> ${MIDDLE}` });
+    expect(existsSync(join(kbRoot, job.workDir))).toBe(true);
+    const allowed = await extractCli("finish", [job.workDir, "--allow-missing"]);
+    expect(allowed.code).toBe(0);
+    expect(JSON.parse(allowed.stdout)).toMatchObject({ output: OUTPUT, missing: [{ tag: "p", text: MIDDLE }] });
+    expect(existsSync(join(kbRoot, job.workDir))).toBe(false);
+  });
+
+  it("check multiple sources exits zero with flags", async () => {
+    await setup();
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), `<p>${START}</p><p>${MIDDLE}</p><p>${END}</p>`);
+    await mkdir(join(kbRoot, DIRECTORY), { recursive: true });
+    await writeFile(join(kbRoot, OUTPUT), `---\nraw: ${ARCHIVE}/\n---\n# My Post\n\n${START}\n\n${END}`);
+    const other = `${DIRECTORY}/Other.md`;
+    await writeFile(join(kbRoot, other), "# No raw field");
+    const result = await extractCli("check", [OUTPUT, other]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(JSON.parse(result.stdout)).toEqual([
+      { source: OUTPUT, missing: [{ tag: "p", text: MIDDLE }] },
+      { source: other, skipped: "No raw field" },
+    ]);
+    const error = await extractCli("check", ["sources/absent.md"]);
+    expect(error.code).toBe(1);
+    expect(error.stdout).toBe("");
+    expect(error.stderr).toContain("glin extract check:");
+  });
+
+  it("run fails without repair or retry", async () => {
+    await setup();
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), `<p>${START}</p><p>${MIDDLE}</p><p>${END}</p>`);
+    await withPi(PI_STUB, async () => {
+      process.env.PI_STUB_BODY = `# My Post\n\n${START}\n\n${END}`;
+      const result = await runExtractCli([ARCHIVE, DIRECTORY]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain(`1 blocks missing:\n- <p> ${MIDDLE}`);
+      expect(result.stderr).toContain("Work directory kept");
+      expect(await stubCalls()).toHaveLength(2);
+      expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
+    });
+  });
+});
 
 async function stubCalls(): Promise<{ argv: string[]; stdin: string }[]> {
   const text = await readFile(process.env.PI_STUB_LOG!, "utf8");

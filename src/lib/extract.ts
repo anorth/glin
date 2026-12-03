@@ -3,11 +3,13 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { TextNode } from "node-html-parser";
 import { adoptSourceAssets, findInvalidSourceImageRefs } from "./assets.js";
 import { isConceptMarkdown } from "./concepts.js";
 import { parseFrontmatter } from "./frontmatter.js";
-import { reduceHtmlForExtraction } from "./html.js";
+import { parseHtml, reduceHtmlForExtraction } from "./html.js";
 import { requireBaseDir } from "./kb.js";
+import { markdownText } from "./markdown.js";
 import { SKILL_ROOT } from "./paths.js";
 import { extractPdfText } from "./pdf.js";
 
@@ -45,7 +47,63 @@ export type ExtractFinished = {
   output: string;
   adopted: string[];
   deduplicated: string[];
+  missing?: MissingBlock[];
 };
+
+export type MissingBlock = { tag: string; text: string };
+
+const TEXT_BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, figcaption, pre, dt, dd";
+
+/** Find omissions between the first and last substantial matched HTML blocks. */
+export function findMissingBlocks(reducedHtml: string, bodyMarkdown: string): MissingBlock[] {
+  const words = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").match(/[\p{L}\p{N}]+/gu) ?? [];
+  const bodyWords = words(new TextNode(markdownText(bodyMarkdown)).text);
+  const body = ` ${bodyWords.join(" ")} `;
+  const runs = new Set(bodyWords.slice(3).map((_, i) => bodyWords.slice(i, i + 4).join(" ")));
+  const blocks = parseHtml(reducedHtml).querySelectorAll(TEXT_BLOCKS)
+    .filter((element) => !element.querySelector(TEXT_BLOCKS))
+    .map((element) => {
+      const text = element.text.trim().replace(/\s+/g, " ");
+      const blockWords = words(text);
+      let matched = blockWords.length > 0 && body.includes(` ${blockWords.join(" ")} `);
+      if (!matched && blockWords.length >= 4) {
+        const blockRuns = blockWords.slice(3).map((_, i) => blockWords.slice(i, i + 4).join(" "));
+        matched = blockRuns.filter((run) => runs.has(run)).length / blockRuns.length >= 0.8;
+      }
+      return { tag: element.localName, text, length: blockWords.length, matched };
+    });
+  const first = blocks.findIndex((block) => block.matched && block.length >= 5);
+  const last = blocks.reduce((last, block, i) => block.matched && block.length >= 5 ? i : last, -1);
+  if (first === -1) return [];
+  return blocks.slice(first, last + 1)
+    .filter((block) => !block.matched && block.length >= 8)
+    .map(({ tag, text }) => ({ tag, text: text.length > 80 ? `${text.slice(0, 80)}…` : text }));
+}
+
+/** Audit existing sources without changing either sources or archives. */
+export async function checkExtract(options: { sources: string[]; baseDir?: string }): Promise<
+  ({ source: string; missing: MissingBlock[] } | { source: string; skipped: string })[]
+> {
+  const kbRoot = requireBaseDir(options.baseDir);
+  return Promise.all(options.sources.map(async (source) => {
+    const sourceRel = normalizeKbRelative(source);
+    if (!sourceRel || !sourceRel.startsWith("sources/")) {
+      throw new Error(`Invalid source path (must be KB-relative under sources/, no ..): ${source}`);
+    }
+    const { data, body } = parseFrontmatter(await readFile(join(kbRoot, sourceRel), "utf8"));
+    if (data.raw === undefined || data.raw === null || data.raw === "") return { source, skipped: "No raw field" };
+    const raw = typeof data.raw === "string" && normalizeKbRelative(data.raw);
+    if (!raw || !raw.startsWith("raw/")) throw new Error(`Invalid raw path in ${source}: ${String(data.raw)}`);
+    let html: string;
+    try {
+      html = await readFile(join(kbRoot, raw, "index.html"), "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return { source, skipped: existsSync(join(kbRoot, raw, "document.pdf")) ? "PDF archive" : "Missing HTML archive" };
+    }
+    return { source, missing: findMissingBlocks(reduceHtmlForExtraction(html), body) };
+  }));
+}
 
 /** Validate caller paths and inspect the fetched archive without interpreting it. */
 async function inspectExtractArchive(
@@ -141,6 +199,7 @@ export async function prepareExtract(options: {
 export async function finishExtract(options: {
   workDir: string;
   baseDir?: string;
+  allowMissing?: boolean;
 }): Promise<ExtractFinished> {
   const kbRoot = requireBaseDir(options.baseDir);
   const normalized = normalizeKbRelative(options.workDir);
@@ -170,9 +229,14 @@ export async function finishExtract(options: {
     `fields.json not found in ${workRel}; write it before finish`,
   );
   assertFieldsJson(fieldsText, `fields.json in ${workRel} is not valid JSON.`);
+  const missing = archive.kind === "html"
+    ? findMissingBlocks(await readFile(join(workPath, "input.html"), "utf8"), body) : [];
+  if (missing.length && !options.allowMissing) {
+    throw new Error(`${missing.length} blocks missing:\n${missing.map(({ tag, text }) => `- <${tag}> ${text}`).join("\n")}`);
+  }
   const result = await writeExtractedSource(archive, body, fieldsText);
   await rm(workPath, { recursive: true });
-  return result;
+  return options.allowMissing && archive.kind === "html" ? { ...result, missing } : result;
 }
 
 /**

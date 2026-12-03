@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { finishExtract, prepareExtract, type ExtractPrepared } from "./extract.js";
+import { checkExtract, findMissingBlocks, finishExtract, prepareExtract, type ExtractPrepared } from "./extract.js";
 import { SKILL_ROOT } from "./paths.js";
 
 const ARCHIVE = "raw/example.com/blog-my-post";
@@ -49,7 +49,103 @@ function finish(job: ExtractPrepared) {
   return finishExtract({ workDir: job.workDir, baseDir: kbRoot });
 }
 
+const START = "First article paragraph with enough words to establish the beginning.";
+const MIDDLE = "The missing middle paragraph contains important details about the subject.";
+const END = "Last article paragraph with enough words to establish the ending.";
+const OMITTED_HTML = `<p>${START}</p><p>${MIDDLE}</p><p>${END}</p>`;
+const OMITTED_BODY = `# My Post\n\n${START}\n\n${END}`;
+
+describe("missing blocks", () => {
+  it("middle paragraph", () => {
+    expect(findMissingBlocks(OMITTED_HTML, OMITTED_BODY)).toEqual([{ tag: "p", text: MIDDLE }]);
+  });
+
+  it("outside article span", () => {
+    const chrome = "Navigation and footer text with enough words to be flagged.";
+    expect(findMissingBlocks(`<nav><p>${chrome}</p></nav>${OMITTED_HTML}<footer><p>${chrome}</p></footer>`,
+      `${OMITTED_BODY}\n\n${MIDDLE}`)).toEqual([]);
+  });
+
+  it("quotes entities and links", () => {
+    const html = `<p>${START}</p><p>She said &ldquo;we&rsquo;ll read&rdquo; &amp; learn with this helpful article today.</p><p>${END}</p>`;
+    const body = `# My Post\n\n${START}\n\nShe said "we'll read" &amp; learn with [this **helpful** article](https://example.com).
+![discard this image text](image.png) today.\n\n${END}`;
+    expect(findMissingBlocks(html, body)).toEqual([]);
+  });
+
+  it("hard breaks separate words", () => {
+    expect(findMissingBlocks(OMITTED_HTML, `${OMITTED_BODY}\n\n${MIDDLE.replace("paragraph ", "paragraph\\\n")}`)).toEqual([]);
+  });
+
+  it("literal angle brackets in code", () => {
+    const code = "Use <example> tags with these eight words in this code sample.";
+    expect(findMissingBlocks(`<p>${START}</p><pre>${code.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</pre><p>${END}</p>`,
+      `${OMITTED_BODY}\n\n\`\`\`html\n${code}\n\`\`\``)).toEqual([]);
+  });
+
+  it("reference links and images", () => {
+    const body = `${OMITTED_BODY}\n\n![${MIDDLE}][image]\n\n[reference][link]\n\n[image]: image.png\n[link]: https://example.com/${MIDDLE.replaceAll(" ", "/")}`;
+    expect(findMissingBlocks(OMITTED_HTML, body)).toEqual([{ tag: "p", text: MIDDLE }]);
+    expect(findMissingBlocks(OMITTED_HTML, `${OMITTED_BODY}\n\n[${MIDDLE}][link]\n\n[link]: https://example.com`)).toEqual([]);
+  });
+
+  it("leaf blocks", () => {
+    const html = `<blockquote>Outer text that must not be checked as a whole.<p>${START}</p><p>${MIDDLE}</p><p>${END}</p></blockquote>`;
+    expect(findMissingBlocks(html, OMITTED_BODY)).toEqual([{ tag: "p", text: MIDDLE }]);
+  });
+
+  it("short blocks and short anchors", () => {
+    expect(findMissingBlocks(`<p>${START}</p><p>Only seven words are present right here.</p><p>${END}</p>`, OMITTED_BODY)).toEqual([]);
+    expect(findMissingBlocks(`<h1>Title</h1><p>${MIDDLE}</p><h2>End</h2>`, "# Title\n\n## End")).toEqual([]);
+  });
+
+  it("four-word tolerance", () => {
+    const paragraph = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twentyone twentytwo twentythree";
+    const html = `<p>${START}</p><p>${paragraph}</p><p>${END}</p>`;
+    expect(findMissingBlocks(html, `${OMITTED_BODY}\n\n${paragraph.replace("twelve", "changed")}`)).toEqual([]);
+    expect(findMissingBlocks(html, `${OMITTED_BODY}\n\n${paragraph.replace("twelve thirteen", "changed words")}`)).toHaveLength(1);
+  });
+
+  it("whole words", () => {
+    const paragraph = "one two three four five six seven eight";
+    expect(findMissingBlocks(`<p>${START}</p><p>${paragraph}</p><p>${END}</p>`,
+      `${OMITTED_BODY}\n\nnone two three fourx xthree four five sixx xfive six seven eightx`)).toHaveLength(1);
+  });
+});
+
 describe("extraction protocol", () => {
+  it("missing paragraph retains job and override reports it", async () => {
+    await setup();
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), OMITTED_HTML);
+    const job = await prepare();
+    // Finish checks the staged input, even if raw changed after prepare.
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), HTML);
+    await writeMiddle(job, OMITTED_BODY);
+    await expect(finish(job)).rejects.toThrow(`1 blocks missing:\n- <p> ${MIDDLE}`);
+    expect(existsSync(join(kbRoot, job.workDir))).toBe(true);
+    expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
+    const result = await finishExtract({ workDir: job.workDir, baseDir: kbRoot, allowMissing: true });
+    expect(result).toEqual({ output: OUTPUT, adopted: [], deduplicated: [], missing: [{ tag: "p", text: MIDDLE }] });
+    expect(await readFile(join(kbRoot, OUTPUT), "utf8")).not.toMatch(/^missing:/m);
+    expect(existsSync(join(kbRoot, job.workDir))).toBe(false);
+  });
+
+  it("repaired paragraph finishes", async () => {
+    await setup();
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), OMITTED_HTML);
+    const job = await prepare();
+    await writeMiddle(job, OMITTED_BODY);
+    await expect(finish(job)).rejects.toThrow(/1 blocks missing/);
+    await writeMiddle(job, `${OMITTED_BODY}\n\n${MIDDLE}`);
+    expect(await finish(job)).not.toHaveProperty("missing");
+  });
+
+  it("PDF ignores missing override", async () => {
+    await setup({ pdf: true });
+    const job = await prepare();
+    await writeMiddle(job);
+    expect(await finishExtract({ workDir: job.workDir, baseDir: kbRoot, allowMissing: true })).not.toHaveProperty("missing");
+  });
   it("reduced staging preserves raw", async () => {
     await setup();
     const raw = Buffer.from('<html><head><style>body {color: red}</style></head><body><p class="text">Body</p><!-- comment --><img src="images/chart.png" width="500"></body></html>');
@@ -323,6 +419,50 @@ describe("extraction protocol", () => {
       expect(text).not.toContain("<file> block");
       expect(text).not.toMatch(/reply with|return only/);
     }
+  });
+});
+
+describe("extraction audit", () => {
+  async function source(raw: string | null = `${ARCHIVE}/`) {
+    await mkdir(join(kbRoot, "sources/example.com"), { recursive: true });
+    await writeFile(join(kbRoot, OUTPUT), `---\n${raw === null ? "" : `raw: ${JSON.stringify(raw)}`}\n---\n${OMITTED_BODY}`);
+  }
+
+  it("flags and leaves files untouched", async () => {
+    await setup();
+    const html = `<script><p>Never check this script content that is not visible text.</p></script>${OMITTED_HTML}`;
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), html);
+    await source();
+    const before = await readFile(join(kbRoot, OUTPUT), "utf8");
+    expect(await checkExtract({ sources: [OUTPUT], baseDir: kbRoot })).toEqual([
+      { source: OUTPUT, missing: [{ tag: "p", text: MIDDLE }] },
+    ]);
+    expect(await readFile(join(kbRoot, OUTPUT), "utf8")).toBe(before);
+    expect(await readFile(join(kbRoot, ARCHIVE, "index.html"), "utf8")).toBe(html);
+    expect(existsSync(join(kbRoot, ".glin"))).toBe(false);
+  });
+
+  it.each([
+    ["no raw", null, "No raw field"],
+    ["missing archive", "raw/missing/", "Missing HTML archive"],
+    ["PDF", `${ARCHIVE}/`, "PDF archive"],
+  ])("skips %s", async (_name, raw, skipped) => {
+    await setup({ pdf: true });
+    await source(raw);
+    expect(await checkExtract({ sources: [OUTPUT], baseDir: kbRoot })).toEqual([{ source: OUTPUT, skipped }]);
+  });
+
+  it("invalid paths and unreadable source", async () => {
+    await setup();
+    for (const path of ["../escape.md", "/sources/no.md", "wiki/no.md", OUTPUT]) {
+      await expect(checkExtract({ sources: [path], baseDir: kbRoot })).rejects.toThrow();
+    }
+    await source("raw/../escape");
+    await expect(checkExtract({ sources: [OUTPUT], baseDir: kbRoot })).rejects.toThrow(/Invalid raw path/);
+    await source();
+    await rm(join(kbRoot, ARCHIVE, "index.html"));
+    await mkdir(join(kbRoot, ARCHIVE, "index.html"));
+    await expect(checkExtract({ sources: [OUTPUT], baseDir: kbRoot })).rejects.toThrow();
   });
 });
 

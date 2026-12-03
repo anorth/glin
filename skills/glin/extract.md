@@ -57,14 +57,24 @@ Choose flags that suppress interactive prompts and keep logs off stdout; `--cli`
 Do not combine `--cli` with `--model`.
 The driver runs prepare and finish and prints finish's JSON (`output`, `adopted`, `deduplicated`).
 On failure, it prints the error on stderr and keeps the work directory for inspection.
+Missing HTML blocks fail the driver with their snippets; it does not repair or retry.
 Do not extract inline in the main agent.
 
 ## Results
 
 Collect `ok <output>` or `failed <archive>: <reason>`, using the final `output` path printed by finish.
+The extractor may return `ok <output> (allowed N missing)` when the remaining flagged blocks are clearly page chrome.
 Do not read raw input or resulting sources in the main agent.
 Finish preserves sources from other archives, adding numeric suffixes such as `My Post 2.md` for occupied names.
 Re-extraction of the same archive overwrites the source; do not ask for confirmation.
 Do not hand-edit sources; re-extract to change them.
 Report the one-line results, including failures, and run `glin index` after all archives.
 Scope is extraction into `sources/`, unless the user also asked for wiki work.
+
+## Audit existing sources
+
+Run `glin extract check sources/example.com/*.md` to check existing sources against their archived HTML.
+It writes nothing and prints a JSON array with each source's missing-block snippets, or a skip reason
+for PDF archives, absent `raw` fields, and missing archives.
+Flagged blocks still exit 0; invalid paths and unreadable files exit nonzero.
+The check detects omissions inside the matched article span, not content cut from the start or end.
