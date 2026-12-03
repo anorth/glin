@@ -41,7 +41,5 @@ Requires `EXA_API_KEY` in the environment.
 ## Boundary
 
 Snippets, titles, and highlights are **triage only**. Never copy them into `raw/` or `sources/`.
-Fetch the whole chosen set before extracting the successfully fetched archives via [extract.md](extract.md),
-including its indexing and one-line results. Report failed fetches without extracting them;
-neither fetch nor extraction failures stop the rest of the batch.
-This is the default unless the user asks only to fetch, archive or download, or explicitly says not to extract.
+Follow [fetch.md](fetch.md#steps)'s batch handover and failure rule,
+applying [SKILL.md](SKILL.md#workflow)'s extraction rule.

@@ -1,16 +1,17 @@
 # Extract sources from raw archives
 
-Use after material has been fetched into `raw/`: extraction into citeable `sources/` nodes is the default.
-Skip it when the user asks only to fetch, archive or download, or explicitly says not to extract.
+Use after material has been fetched into `raw/`, following [SKILL.md](SKILL.md#workflow)'s extraction rule.
 Also use this procedure when the user asks to extract existing archives.
 HTML archives yield `type: Article`; PDF archives yield `type: Paper`.
 
 Run commands from the KB root.
-Here, `glin` means `node <skill-dir>/scripts/glin.mjs` as described in [SKILL.md](SKILL.md).
+Invocation is described in [SKILL.md](SKILL.md#invocation).
 
 ## Choose the extraction flow
 
+Use targeted globs and patterns when locating archives; there may be many archives and files per archive.
 Choose a destination directory under `sources/` using the KB's organization conventions, such as `sources/example.com`.
+Group by publication, domain or author, nesting only as the material needs.
 A trailing slash is optional; `.md` output paths are rejected.
 Finish reuses a source there whose frontmatter `raw` names this archive, even when the H1 changed.
 Otherwise finish derives the filename from the extracted H1 title and adds a numeric suffix if the name is occupied.

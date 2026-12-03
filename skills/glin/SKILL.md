@@ -1,61 +1,34 @@
 ---
 name: glin
 description: >-
-  Build and maintain a local glin knowledge base: set up or upgrade a KB,
-  discover and fetch articles or PDFs, extract archived sources, search sources
-  and wiki pages, and regenerate navigation indexes.
-  Use for collecting research and working with raw/, sources/, wiki/, and assets/.
+  Build or maintain a glin KB: setup and upgrade, collecting (discover, fetch),
+  extracting, searching and indexing. Load for anything writing to raw/ or sources/,
+  or using glin's tools. Pure wiki gardening needs only the KB's AGENTS.md.
 ---
 
 # glin
 
-glin supplies the mechanical tools for a local, file-based knowledge base.
-The harness supplies the agent; follow the KB's `AGENTS.md` for its conventions.
+## What glin is for
 
-## Invocation
+glin provides the mechanical steps for a local, file-based knowledge base.
+You do the reading, writing and judgment; the harness supplies the agent loop.
+The KB's `AGENTS.md` holds the conventions for every edit. This skill holds workflow and procedures.
+Read the relevant procedure before starting. If `PI_CODING_AGENT` is set, also read [pi.md](pi.md).
 
-Throughout these instructions, `glin <cmd>` means:
+## Workflow
 
-```sh
-node <skill-dir>/scripts/glin.mjs <cmd>
-```
+1. **Collect.** Discover sources with [discover.md](discover.md), or collect supplied URLs with [fetch.md](fetch.md).
+   Use `glin read` to inspect pages such as listings without archiving them.
+   Archives live at `raw/<domain>/[<group>/]<slug>/`, with `meta.json` and `index.html` or `document.pdf`.
+2. **Extract by default.** After fetching, follow [extract.md](extract.md) to create sources and regenerate indexes.
+   Skip extraction when the user asks only to fetch, archive or download, or explicitly says not to extract.
+3. **Curate.** Write and organize `wiki/` following `AGENTS.md`, then run `glin index`.
+4. **Answer questions.** Navigate directory indexes and descriptions, follow links, and read the nodes needed.
+   Use `glin search "<query>"` for focused retrieval.
 
-Replace `<skill-dir>` with the directory containing this `SKILL.md`.
-Run commands from the KB root.
-For another directory, use `--base-dir <kb-root>` with fetch, extract, search, and index;
-init and upgrade take a positional directory instead.
-Node.js 22.19 or newer is required; no package installation is needed.
-Use `glin --help` and `glin <cmd> --help` for command options.
+## Setup and maintenance
 
-When glin warns `this KB was stamped by glin X; run glin upgrade`,
-or `this KB's stamped files differ from this glin; run glin upgrade`, run `glin upgrade`.
-That updates the installed skill and refreshes the KB's stamped files.
-`glin upgrade --skip-skill-update` refreshes stamped files without running the skill installer.
-
-If init fails part-way, fix access to the reported path, then rerun `glin init`.
-Init safely completes missing setup and refreshes stamped files while preserving human-owned content.
-If upgrade's stamping step fails, fix access and rerun `glin upgrade`.
-
-## Routing
-
-Read the relevant procedure before starting.
-If `PI_CODING_AGENT` is set, read [pi.md](pi.md).
-
-| Task | Procedure or command |
-| --- | --- |
-| Fetch, grab, add or save articles/PDFs, or select articles from an index page | [fetch.md](fetch.md) |
-| Discover sources for a topic without a URL | [discover.md](discover.md) |
-| Extract archived material into sources/ | [extract.md](extract.md) |
-| Set up a KB | Follow "Set up a KB" below |
-| Refresh the installed skill and a KB's glin conventions | `glin upgrade [directory]` |
-| Search sources/ and wiki/ | `glin search "<query>"` |
-| Regenerate navigation after changing nodes | `glin index` (alias `reindex`) |
-
-Fetching archives originals into `raw/`; by default, follow with extraction into `sources/` and `glin index`.
-Skip extraction when the user asks only to fetch, archive or download, or explicitly says not to extract.
-Use `glin read` for pages you only need to inspect, such as listings.
-
-## Set up a KB
+### Set up a KB
 
 Run `glin init [directory]`, then read the KB's `AGENTS.md`.
 If it has no `«placeholders»`, setup is complete; ask no setup questions.
@@ -63,7 +36,32 @@ Otherwise, ask one short round for missing topic, purpose and scope, optionally 
 Use anything already supplied in the request; do not ask again or wait for optional sources.
 Edit only the human-owned part so no `«placeholders»` remain, including a brief name based on the topic in the title.
 Write a short paragraph each under "Topic", "Purpose" and "Scope".
-Under "How this wiki is organized", write one line saying no structure is fixed yet and that main groupings are recorded here as they emerge in `wiki/`.
+Under "How this wiki is organized", write one line saying no structure is fixed yet
+and that main groupings are recorded here as they emerge in `wiki/`.
 Under "Key sources", record the user's sources or leave the body empty.
 Do not ask about extraction models during setup; [extract.md](extract.md) governs that choice at extraction time.
 If the user offered URLs, you may continue with [fetch.md](fetch.md).
+
+### Upgrade and recover
+
+Run `glin upgrade [directory]` to update the installed skill and refresh the managed block and supporting files.
+Do this when glin warns about the stamp version or stamped files.
+`glin upgrade --skip-skill-update` refreshes stamped files without running the skill installer.
+
+If init fails part-way, fix access to the reported path, then rerun `glin init`.
+Init safely completes missing setup and refreshes stamped files while preserving human-owned content.
+If upgrade's stamping step fails, fix access and rerun `glin upgrade`.
+
+## Invocation
+
+The skill must be installed at `.agents/skills/glin` in the KB.
+From the KB root, `glin <cmd>` means:
+
+```sh
+node .agents/skills/glin/scripts/glin.mjs <cmd>
+```
+
+Node.js 22.19 or newer is required; no package installation is needed.
+Use `glin --help` and `glin <cmd> --help` for options.
+If the skill or `scripts/glin.mjs` is missing, tell the user glin isn't installed or set up properly.
+Suggest `npx skills add anorth/glin`, then `glin init`; do not fetch or extract by other means.
