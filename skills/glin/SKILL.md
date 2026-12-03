@@ -62,8 +62,8 @@ If it has no `«placeholders»`, setup is complete; ask no setup questions.
 Otherwise, ask one short round for missing topic, purpose and scope, optionally including key sources or first URLs.
 Use anything already supplied in the request; do not ask again or wait for optional sources.
 Edit only the human-owned part so no `«placeholders»` remain, including a brief name based on the topic in the title.
-Keep topic, purpose and scope brief; keep "How this wiki is organized" with an empty body until structure emerges.
-State the default source-image policy in one line: `Eager: adopt used source images into assets/.`
+Write a short paragraph each under "Topic", "Purpose" and "Scope".
+Under "How this wiki is organized", write one line saying no structure is fixed yet and that main groupings are recorded here as they emerge in `wiki/`.
 Under "Key sources", record the user's sources or leave the body empty.
 Do not ask about extraction models during setup; [extract.md](extract.md) governs that choice at extraction time.
 If the user offered URLs, you may continue with [fetch.md](fetch.md).

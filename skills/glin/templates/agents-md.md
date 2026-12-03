@@ -6,26 +6,23 @@ This file is yours outside the delimited glin-managed block at the bottom.
 anything above those markers.
 -->
 
-## Topic, purpose, scope
+## Topic
 
-- **Topic:** «e.g. education technology research — evidence and theory on teaching and learning»
-- **Purpose:** «what you use it for — e.g. planning and informing independent edtech research projects»
-- **Scope:** «the boundary that decides whether a new source belongs here»
+«A short paragraph on what this KB is about, e.g. evidence and theory on teaching and learning.»
+
+## Purpose
+
+«A short paragraph on what you use it for, e.g. planning and informing independent research projects.»
+
+## Scope
+
+«A short paragraph on the boundary that decides whether a new source belongs here.»
 
 ## How this wiki is organized
 
 «Start open. As structure emerges in `wiki/`, describe it here so the agent keeps
 to it — the main groupings, where different kinds of node live, any conventions
-particular to this subject. Leave this blank while the shape is still settling.»
-
-## Source-image handling
-
-«Policy for images that arrive with a source: reference them in place under
-`raw/…/images/` (lazy), or copy the ones actually used into `assets/` and repoint
-(eager). Eager is the default, and what `glin extract finish` does, so `raw/` stays
-severable — e.g. before evicting heavy originals.»
-
-Default: «eager»
+particular to this subject.»
 
 ## Key sources
 
@@ -112,7 +109,6 @@ Only root `index.md` carries frontmatter (`okf_version` and nothing else); subdi
 Use Mermaid fenced blocks for diagrams, LaTeX math for formulas, and markdown tables for small tables.
 Real images and figures belong in pooled `assets/`, referenced by KB-root absolute paths such as `/assets/abcd123.png`.
 Pooling keeps references stable across moves and deduplicates files.
-Source-image policy (reference localized images under `raw/` or adopt them into `assets/`) is per-KB above.
 
 ### glin commands
 
