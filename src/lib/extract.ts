@@ -5,6 +5,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { TextNode } from "node-html-parser";
 import { adoptSourceAssets, findInvalidSourceImageRefs } from "./assets.js";
+import { htmlToBlocks, serializeNodes, type HtmlBlocks } from "./convert.js";
 import { isConceptMarkdown } from "./concepts.js";
 import { parseFrontmatter } from "./frontmatter.js";
 import { parseHtml, reduceHtmlForExtraction } from "./html.js";
@@ -36,21 +37,18 @@ type ExtractArchive = {
 export type ExtractPrepared = {
   workDir: string;
   input: string;
-  kind: "html" | "pdf";
-  body: string;
-  fields: string;
-  /** KB-relative archive. Omitted from `extract prepare` JSON. */
   archive: string;
-};
+} & ({ kind: "html"; selection: string } | { kind: "pdf"; body: string; fields: string });
 
 export type ExtractFinished = {
   output: string;
   adopted: string[];
   deduplicated: string[];
-  missing?: MissingBlock[];
+  gaps?: SelectionGap[];
 };
 
 export type MissingBlock = { tag: string; text: string };
+export type SelectionGap = { block: number; text: string };
 
 const TEXT_BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, figcaption, pre, dt, dd";
 
@@ -78,6 +76,65 @@ export function findMissingBlocks(reducedHtml: string, bodyMarkdown: string): Mi
   return blocks.slice(first, last + 1)
     .filter((block) => !block.matched && block.length >= 8)
     .map(({ tag, text }) => ({ tag, text: text.length > 80 ? `${text.slice(0, 80)}…` : text }));
+}
+
+export type Selection = {
+  keep: [number, number][];
+  title: string;
+  description: string;
+  author: string | null;
+  publication: string | null;
+};
+
+/** Validate the selected ranges, required article title and metadata. */
+export function parseSelection(text: string, blockCount: number): Selection {
+  const parsed = parseJsonText(stripJsonFences(text.trim()), "selection: invalid JSON");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("selection: expected an object");
+  const obj = parsed as Record<string, unknown>;
+  if (!Array.isArray(obj.keep) || !obj.keep.length) throw new Error("selection: keep must be a non-empty array of ranges");
+  let previous = 0;
+  for (const range of obj.keep) {
+    if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isInteger)) {
+      throw new Error("selection: each range must be an integer pair");
+    }
+    const [a, b] = range;
+    if (a < 1 || b > blockCount) throw new Error(`selection: range [${a}, ${b}] is out of bounds (1-${blockCount})`);
+    if (a > b) throw new Error(`selection: range [${a}, ${b}] is reversed`);
+    if (a <= previous) throw new Error(`selection: range [${a}, ${b}] is unordered or overlapping`);
+    previous = b;
+  }
+  if (typeof obj.title !== "string" || !obj.title.trim() || /[\r\n]/.test(obj.title)) {
+    throw new Error("selection: title must be a non-empty single-line string");
+  }
+  const fields = parseSummaryPayload(text);
+  if (!fields) throw new Error("selection: invalid fields (need non-empty description)");
+  return { keep: obj.keep as [number, number][], title: obj.title, ...fields };
+}
+
+/** Report substantial unkept blocks inside the selected span without blocking the source. */
+function findSelectionGaps(selection: Selection, blocks: string[]): SelectionGap[] {
+  const gaps: SelectionGap[] = [];
+  for (let i = 1; i < selection.keep.length; i++) {
+    const previousEnd = selection.keep[i - 1][1];
+    const nextStart = selection.keep[i][0];
+    for (let block = previousEnd + 1; block < nextStart; block++) {
+      const text = markdownText(blocks[block - 1]).trim().replace(/\s+/g, " ");
+      if ((text.match(/[\p{L}\p{N}]+/gu) ?? []).length < 8) continue;
+      gaps.push({ block, text: text.length > 80 ? `${text.slice(0, 80)}…` : text });
+    }
+  }
+  return gaps;
+}
+
+/** Serialize selected converted nodes as one document, preserving block boundaries. */
+export function assembleSelection(selection: Selection, converted: HtmlBlocks): string {
+  const kept = selection.keep.flatMap(([a, b]) => converted.blockNodes.slice(a - 1, b)).flat();
+  const firstBlock = converted.blocks[selection.keep[0][0] - 1];
+  const normalized = (text: string) => text.trim().replace(/\s+/g, " ");
+  if (normalized(leadingH1Title(firstBlock) ?? "") !== normalized(selection.title)) {
+    kept.unshift({ type: "heading", depth: 1, children: [{ type: "text", value: selection.title }] });
+  }
+  return serializeNodes(kept);
 }
 
 /** Audit existing sources without changing either sources or archives. */
@@ -188,18 +245,22 @@ export async function prepareExtract(options: {
     JSON.stringify({ archive: archive.archiveRel, output: archive.outputRel }),
   );
   await writeFile(join(kbRoot, inputPath), input);
-  return {
-    workDir, input: inputPath, kind: archive.kind,
-    body: `${workDir}/body.md`, fields: `${workDir}/fields.json`,
-    archive: archive.archiveRel,
-  };
+  if (archive.kind === "html") {
+    const { title, blocks } = htmlToBlocks(input);
+    const framed = [...(title ? [`Document title: ${title}`] : []),
+      ...blocks.map((block, i) => `[BLOCK ${i + 1}]\n${block}`)].join("\n\n");
+    await writeFile(join(workPath, "blocks.md"), framed);
+    return { workDir, input: `${workDir}/blocks.md`, kind: "html",
+      selection: `${workDir}/selection.json`, archive: archive.archiveRel };
+  }
+  return { workDir, input: inputPath, kind: "pdf", body: `${workDir}/body.md`,
+    fields: `${workDir}/fields.json`, archive: archive.archiveRel };
 }
 
 /** Finish one staged job. Failed jobs stay on disk for inspection and retry. */
 export async function finishExtract(options: {
   workDir: string;
   baseDir?: string;
-  allowMissing?: boolean;
 }): Promise<ExtractFinished> {
   const kbRoot = requireBaseDir(options.baseDir);
   const normalized = normalizeKbRelative(options.workDir);
@@ -220,27 +281,29 @@ export async function finishExtract(options: {
     throw new Error(`Invalid extraction job.json in ${workRel} (need archive and output).`);
   }
   const archive = await inspectExtractArchive(kbRoot, job.archive, job.output);
-  const body = await readTextFile(
-    join(workPath, "body.md"),
-    `body.md not found in ${workRel}; write it before finish`,
-  );
-  const fieldsText = await readTextFile(
-    join(workPath, "fields.json"),
-    `fields.json not found in ${workRel}; write it before finish`,
-  );
-  assertFieldsJson(fieldsText, `fields.json in ${workRel} is not valid JSON.`);
-  const missing = archive.kind === "html"
-    ? findMissingBlocks(await readFile(join(workPath, "input.html"), "utf8"), body) : [];
-  if (missing.length && !options.allowMissing) {
-    throw new Error(`${missing.length} blocks missing:\n${missing.map(({ tag, text }) => `- <${tag}> ${text}`).join("\n")}`);
+  let body: string;
+  let fieldsText: string;
+  let gaps: SelectionGap[] = [];
+  if (archive.kind === "html") {
+    const html = await readFile(join(workPath, "input.html"), "utf8");
+    const converted = htmlToBlocks(html);
+    fieldsText = await readTextFile(join(workPath, "selection.json"),
+      `selection.json not found in ${workRel}; write it before finish`);
+    const selection = parseSelection(fieldsText, converted.blocks.length);
+    body = assembleSelection(selection, converted);
+    gaps = findSelectionGaps(selection, converted.blocks);
+  } else {
+    body = await readTextFile(join(workPath, "body.md"), `body.md not found in ${workRel}; write it before finish`);
+    fieldsText = await readTextFile(join(workPath, "fields.json"), `fields.json not found in ${workRel}; write it before finish`);
+    assertFieldsJson(fieldsText, `fields.json in ${workRel} is not valid JSON.`);
   }
   const result = await writeExtractedSource(archive, body, fieldsText);
   await rm(workPath, { recursive: true });
-  return options.allowMissing && archive.kind === "html" ? { ...result, missing } : result;
+  return archive.kind === "html" ? { ...result, gaps } : result;
 }
 
 /**
- * CLI driver: prepare, body and summary calls through the harness, finish.
+ * CLI driver: prepare, HTML selection or PDF body and summary calls, finish.
  * A failed call leaves the work directory in place.
  */
 export async function runExtract(options: {
@@ -260,22 +323,35 @@ export async function runExtract(options: {
   const prepared = await prepareExtract({ archive: options.archive, output: options.output, baseDir: kbRoot });
   try {
     const input = await readFile(join(kbRoot, prepared.input), "utf8");
-    const isPdf = prepared.kind === "pdf";
-    const extractPrompt = await readFile(
-      join(SKILL_ROOT, "prompts", isPdf ? "extract-pdf.md" : "extract-html.md"),
-      "utf8",
-    );
+    if (prepared.kind === "html") {
+      const systemPrompt = await readFile(join(SKILL_ROOT, "prompts", "select-html.md"), "utf8");
+      const converted = htmlToBlocks(await readFile(join(kbRoot, prepared.workDir, "input.html"), "utf8"));
+      const stdin = [`<file name="${prepared.input}">`, input, "</file>", "",
+        "Return only the selection JSON object (no preamble, no commentary)."].join("\n");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const reply = await harnessPrint({ model, cli: options.cli, cwd: kbRoot, systemPrompt, stdin });
+        await writeFile(join(kbRoot, prepared.selection), reply);
+        try {
+          assembleSelection(parseSelection(reply, converted.blocks.length), converted);
+          break;
+        } catch (error) {
+          if (attempt === 1) throw error;
+        }
+      }
+      return await finishExtract({ workDir: prepared.workDir, baseDir: kbRoot });
+    }
+    const extractPrompt = await readFile(join(SKILL_ROOT, "prompts", "extract-pdf.md"), "utf8");
     const body = (await harnessPrint({
       model,
       cli: options.cli,
       cwd: kbRoot,
       systemPrompt: extractPrompt,
       stdin: [
-        `<file name="${prepared.archive}/${isPdf ? "document.pdf.txt" : "index.html"}">`,
+        `<file name="${prepared.archive}/document.pdf.txt">`,
         input,
         "</file>",
         "",
-        `Extract the main content of this ${isPdf ? "PDF" : "HTML page"} into faithful markdown.`,
+        `Extract the main content of this PDF into faithful markdown.`,
         "Return only the markdown body (no frontmatter, no preamble, no fences). Start with an H1 title.",
       ].join("\n"),
     })).trim();
@@ -569,11 +645,11 @@ function optionalMetaString(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-/** First line of body must be an ATX H1; returns its title text. */
+/** First line of body must be an ATX H1; metadata and filenames use its visible text. */
 function leadingH1Title(markdown: string): string | null {
   const match = markdown.trimStart().match(/^#[ \t]+(.+?)[ \t]*(?:\r?\n|$)/);
   if (!match) return null;
-  const title = match[1].replace(/\s+#+\s*$/, "").trim();
+  const title = markdownText(match[1].replace(/\s+#+\s*$/, "")).trim();
   return title.length > 0 ? title : null;
 }
 

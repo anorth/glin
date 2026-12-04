@@ -3,7 +3,10 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkExtract, findMissingBlocks, finishExtract, prepareExtract, type ExtractPrepared } from "./extract.js";
+import { checkExtract, findMissingBlocks, finishExtract, prepareExtract, parseSelection, assembleSelection, type ExtractPrepared } from "./extract.js";
+import { htmlToBlocks } from "./convert.js";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
 import { SKILL_ROOT } from "./paths.js";
 
 const ARCHIVE = "raw/example.com/blog-my-post";
@@ -22,6 +25,7 @@ afterEach(async () => {
 
 async function setup(options: { pdf?: boolean; author?: string; publication?: string } = {}): Promise<void> {
   kbRoot = await mkdtemp(join(tmpdir(), "glin-extract-test-"));
+  options.pdf ??= true;
   const archivePath = join(kbRoot, ARCHIVE);
   await mkdir(join(archivePath, "images"), { recursive: true });
   await writeFile(join(archivePath, "meta.json"), JSON.stringify({
@@ -114,73 +118,122 @@ describe("missing blocks", () => {
 });
 
 describe("extraction protocol", () => {
-  it("missing paragraph retains job and override reports it", async () => {
-    await setup();
-    await writeFile(join(kbRoot, ARCHIVE, "index.html"), OMITTED_HTML);
+  it("gap is reported while source is written", async () => {
+    await setup({ pdf: false });
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), `<h1>My Post</h1>${OMITTED_HTML}`);
     const job = await prepare();
-    // Finish checks the staged input, even if raw changed after prepare.
+    // Finish uses the staged input even if raw changed after prepare.
     await writeFile(join(kbRoot, ARCHIVE, "index.html"), HTML);
-    await writeMiddle(job, OMITTED_BODY);
-    await expect(finish(job)).rejects.toThrow(`1 blocks missing:\n- <p> ${MIDDLE}`);
-    expect(existsSync(join(kbRoot, job.workDir))).toBe(true);
-    expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
-    const result = await finishExtract({ workDir: job.workDir, baseDir: kbRoot, allowMissing: true });
-    expect(result).toEqual({ output: OUTPUT, adopted: [], deduplicated: [], missing: [{ tag: "p", text: MIDDLE }] });
-    expect(await readFile(join(kbRoot, OUTPUT), "utf8")).not.toMatch(/^missing:/m);
+    await writeFile(join(kbRoot, job.selection), JSON.stringify({ ...FIELDS, keep: [[1, 2], [4, 4]], title: "My Post" }));
+    expect(await finish(job)).toEqual({ output: OUTPUT, adopted: [], deduplicated: [], gaps: [{ block: 3, text: MIDDLE }] });
+    expect(await readFile(join(kbRoot, OUTPUT), "utf8")).not.toMatch(/^(gaps|missing):/m);
     expect(existsSync(join(kbRoot, job.workDir))).toBe(false);
   });
 
-  it("repaired paragraph finishes", async () => {
-    await setup();
-    await writeFile(join(kbRoot, ARCHIVE, "index.html"), OMITTED_HTML);
+  it("complete selection reports empty gaps", async () => {
+    await setup({ pdf: false });
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), `<h1>My Post</h1>${OMITTED_HTML}`);
     const job = await prepare();
-    await writeMiddle(job, OMITTED_BODY);
-    await expect(finish(job)).rejects.toThrow(/1 blocks missing/);
-    await writeMiddle(job, `${OMITTED_BODY}\n\n${MIDDLE}`);
-    expect(await finish(job)).not.toHaveProperty("missing");
+    await writeFile(join(kbRoot, job.selection), JSON.stringify({ ...FIELDS, keep: [[1, 4]], title: "My Post" }));
+    expect(await finish(job)).toHaveProperty("gaps", []);
   });
 
-  it("PDF ignores missing override", async () => {
+  it("PDF has no gaps", async () => {
     await setup({ pdf: true });
     const job = await prepare();
     await writeMiddle(job);
-    expect(await finishExtract({ workDir: job.workDir, baseDir: kbRoot, allowMissing: true })).not.toHaveProperty("missing");
+    expect(await finish(job)).not.toHaveProperty("gaps");
   });
   it("reduced staging preserves raw", async () => {
-    await setup();
+    await setup({ pdf: false });
     const raw = Buffer.from('<html><head><style>body {color: red}</style></head><body><p class="text">Body</p><!-- comment --><img src="images/chart.png" width="500"></body></html>');
     const rawPath = join(kbRoot, ARCHIVE, "index.html");
     await writeFile(rawPath, raw);
     const job = await prepare();
-    expect(await readFile(join(kbRoot, job.input), "utf8")).toBe(
+    expect(await readFile(join(kbRoot, job.workDir, "input.html"), "utf8")).toBe(
       '<html>\n<head></head>\n<body>\n<p>Body</p><img src="images/chart.png"></body></html>',
     );
     expect(await readFile(rawPath)).toEqual(raw);
   });
 
-  it("HTML parity and assets", async () => {
-    await setup({ author: "Ada Lovelace", publication: "Example Journal" });
+  it("HTML exact assembly ignores edited blocks and adopts assets", async () => {
+    await setup({ pdf: false, author: "Ada Lovelace", publication: "Example Journal" });
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), '<h1>My Post</h1><img alt="chart" src="images/chart.png"><p>Paragraph.</p>');
     const job = await prepare();
     expect(job.kind).toBe("html");
-    expect(await readFile(join(kbRoot, job.input), "utf8")).toBe("<html>\n<body>\n<h1>Hi</h1>\n<p>Body</p></body></html>");
-    await writeMiddle(job, "# My Post\n\n![chart](images/chart.png)\n\nParagraph.", {
-      description: "  A short\n navigation description.  ", author: "Wrong Author", publication: "Wrong Pub",
-    });
-    expect(await finish(job)).toEqual({ output: OUTPUT, adopted: [`${PNG_HASH}.png`], deduplicated: [] });
+    expect(job).not.toHaveProperty("body");
+    expect(await readFile(join(kbRoot, job.input), "utf8")).toContain('[BLOCK 2]\n![chart](images/chart.png)');
+    await writeFile(join(kbRoot, job.input), "# Edited prose must never reach the source");
+    await writeFile(join(kbRoot, job.selection), JSON.stringify({ ...FIELDS, keep: [[1, 3]], title: "My Post" }));
+    expect(await finish(job)).toEqual({ output: OUTPUT, adopted: [`${PNG_HASH}.png`], deduplicated: [], gaps: [] });
     const document = await readFile(join(kbRoot, OUTPUT), "utf8");
-    // Frozen output of the extension's frontmatter rules, independent of the new builder.
-    expect(document.split("\n# My Post")[0]).toBe([
-      "---", "type: Article", 'title: "My Post"', 'author: "Ada Lovelace"', 'publication: "Example Journal"',
-      'resource: "https://example.com/canonical"', 'fetched: "2026-07-14"', `raw: "${ARCHIVE}/"`,
-      'description: "A short navigation description."', "---", "",
-    ].join("\n"));
-    expect(document).toContain(`![chart](/assets/${PNG_HASH}.png)`);
+    expect(document).toContain('type: Article');
+    expect(document).toContain('author: "Ada Lovelace"');
+    expect(document).toContain('publication: "Example Journal"');
+    expect(document).toContain('description: "A short navigation description."');
+    expect(document.split("---\n").at(-1)).toBe(`\n# My Post\n\n![chart](/assets/${PNG_HASH}.png)\n\nParagraph.`);
     expect(await readFile(join(kbRoot, "assets", `${PNG_HASH}.png`))).toEqual(PNG);
     expect(existsSync(join(kbRoot, job.workDir))).toBe(false);
+  });
 
-    const again = await prepare();
-    await writeMiddle(again, "# My Post\n\n![chart](images/chart.png)");
-    expect(await finish(again)).toEqual({ output: OUTPUT, adopted: [], deduplicated: [`${PNG_HASH}.png`] });
+  it("adjacent lists retain boundaries through asset adoption", async () => {
+    await setup({ pdf: false });
+    const html = '<h1>My Post</h1><img src="images/chart.png">'
+      + '<ol><li>A</li><li>B</li></ol><ol><li>C</li><li>D</li></ol>'
+      + '<ol><li>E</li><li>F</li></ol><ol><li>G</li><li>H</li></ol>'
+      + '<ul><li>I</li></ul><ul><li>J</li></ul>';
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), html);
+    const job = await prepare();
+    const selection = { ...FIELDS, keep: [[1, 8]], title: "My Post" };
+    await writeFile(join(kbRoot, job.selection), JSON.stringify(selection));
+    const expected = assembleSelection(parseSelection(JSON.stringify(selection), 8), htmlToBlocks(html))
+      .replace('](images/chart.png)', `](/assets/${PNG_HASH}.png)`);
+    const result = await finish(job);
+    const body = (await readFile(join(kbRoot, result.output), "utf8")).split('---\n').at(-1).slice(1);
+    expect(body).toBe(expected);
+    const lists = unified().use(remarkParse).parse(body).children.filter((node) => node.type === 'list');
+    expect(lists.map((node) => node.start)).toEqual([1, 1, 1, 1, null, null]);
+    expect(lists.map((node) => node.children.length)).toEqual([2, 2, 2, 2, 1, 1]);
+  });
+
+  it("HTML selection errors retain job", async () => {
+    await setup({ pdf: false });
+    const job = await prepare();
+    await expect(finish(job)).rejects.toThrow("selection.json not found");
+    await writeFile(join(kbRoot, job.selection), "{");
+    await expect(finish(job)).rejects.toThrow("selection: invalid JSON");
+    expect(existsSync(join(kbRoot, job.workDir))).toBe(true);
+  });
+
+  it("short and outer gaps are ignored", async () => {
+    await setup({ pdf: false });
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"),
+      `<p>${MIDDLE}</p><h1>My Post</h1><p>Only seven words are present right here.</p><p>${END}</p><p>${MIDDLE}</p>`);
+    const job = await prepare();
+    await writeFile(join(kbRoot, job.selection), JSON.stringify({ ...FIELDS, keep: [[2, 2], [4, 4]], title: "My Post" }));
+    expect(await finishExtract({ workDir: job.workDir, baseDir: kbRoot }))
+      .toMatchObject({ gaps: [] });
+  });
+
+  it("gap word count ignores image labels and link destinations", async () => {
+    await setup({ pdf: false });
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"),
+      `<h1>My Post</h1><p><a href="https://example.com/one/two/three/four/five/six/seven/eight">Short</a></p>`
+      + `<img src="images/chart.png" alt="${MIDDLE}"><p>${END}</p>`);
+    const job = await prepare();
+    await writeFile(join(kbRoot, job.selection), JSON.stringify({ ...FIELDS, keep: [[1, 1], [4, 4]], title: "My Post" }));
+    expect(await finishExtract({ workDir: job.workDir, baseDir: kbRoot }))
+      .toMatchObject({ gaps: [] });
+  });
+
+  it("linked and emphasized H1 gives a plain title", async () => {
+    await setup({ pdf: false });
+    await writeFile(join(kbRoot, ARCHIVE, "index.html"), '<h1><a href="https://example.com/title">A <em>plain</em> title</a></h1><p>Body.</p>');
+    const job = await prepare();
+    await writeFile(join(kbRoot, job.selection), JSON.stringify({ ...FIELDS, keep: [[1, 2]], title: "A plain title" }));
+    const result = await finish(job);
+    expect(result.output).toBe('sources/example.com/A plain title.md');
+    expect(await readFile(join(kbRoot, result.output), "utf8")).toContain('title: "A plain title"');
   });
 
   it("PDF parity", async () => {
@@ -235,7 +288,7 @@ describe("extraction protocol", () => {
     const other = "raw/example.com/other-post";
     await mkdir(join(kbRoot, other), { recursive: true });
     await writeFile(join(kbRoot, other, "meta.json"), await readFile(join(kbRoot, ARCHIVE, "meta.json")));
-    await writeFile(join(kbRoot, other, "index.html"), HTML);
+    await writeFile(join(kbRoot, other, "document.pdf"), MINIMAL_PDF);
     const first = await prepare("sources");
     await writeMiddle(first);
     expect((await finish(first)).output).toBe("sources/My Post.md");
@@ -256,7 +309,7 @@ describe("extraction protocol", () => {
     const other = "raw/example.com/other-post";
     await mkdir(join(kbRoot, other), { recursive: true });
     await writeFile(join(kbRoot, other, "meta.json"), await readFile(join(kbRoot, ARCHIVE, "meta.json")));
-    await writeFile(join(kbRoot, other, "index.html"), HTML);
+    await writeFile(join(kbRoot, other, "document.pdf"), MINIMAL_PDF);
     const first = await prepare("sources/");
     const second = await prepareExtract({ archive: other, output: "sources/", baseDir: kbRoot });
     await writeMiddle(first);
@@ -413,7 +466,7 @@ describe("extraction protocol", () => {
   });
 
   it("prompts are content rules", async () => {
-    for (const name of ["extract-html.md", "extract-pdf.md", "summary.md"]) {
+    for (const name of ["select-html.md", "extract-pdf.md", "summary.md"]) {
       const text = (await readFile(join(SKILL_ROOT, "prompts", name), "utf8")).toLowerCase();
       expect(text).not.toContain("you have no tools");
       expect(text).not.toContain("<file> block");
@@ -429,7 +482,7 @@ describe("extraction audit", () => {
   }
 
   it("flags and leaves files untouched", async () => {
-    await setup();
+    await setup({ pdf: false });
     const html = `<script><p>Never check this script content that is not visible text.</p></script>${OMITTED_HTML}`;
     await writeFile(join(kbRoot, ARCHIVE, "index.html"), html);
     await source();
@@ -453,7 +506,7 @@ describe("extraction audit", () => {
   });
 
   it("invalid paths and unreadable source", async () => {
-    await setup();
+    await setup({ pdf: false });
     for (const path of ["../escape.md", "/sources/no.md", "wiki/no.md", OUTPUT]) {
       await expect(checkExtract({ sources: [path], baseDir: kbRoot })).rejects.toThrow();
     }
@@ -488,3 +541,51 @@ trailer<< /Size 6 /Root 1 0 R >>
 startxref
 441
 %%EOF`);
+
+describe("HTML selection", () => {
+  const valid = { keep: [[1, 2]], title: "Title", ...FIELDS };
+  it.each([
+    ['bad JSON', '{', /invalid JSON/],
+    ['bounds', { ...valid, keep: [[1, 4]] }, /out of bounds \(1-3\)/],
+    ['overlap', { ...valid, keep: [[1, 2], [2, 3]] }, /overlapping/],
+    ['unordered', { ...valid, keep: [[3, 3], [1, 2]] }, /unordered/],
+    ['empty', { ...valid, keep: [] }, /non-empty/],
+    ['fraction', { ...valid, keep: [[1, 1.5]] }, /integer pair/],
+    ['reversed', { ...valid, keep: [[2, 1]] }, /reversed/],
+    ['missing title', { ...valid, title: undefined }, /title/],
+    ['null title', { ...valid, title: null }, /title/],
+    ['blank title', { ...valid, title: '' }, /title/],
+    ['whitespace title', { ...valid, title: '  ' }, /title/],
+    ['title newline', { ...valid, title: 'A\nB' }, /title/],
+    ['description', { ...valid, description: '' }, /description/],
+  ])("rejects %s", (_name, payload, error) => {
+    expect(() => parseSelection(typeof payload === 'string' ? payload : JSON.stringify(payload), 3)).toThrow(error);
+  });
+  it("selected figure retains image and caption together", () => {
+    const converted = htmlToBlocks('<h1>Title</h1><figure><img src="images/x.png"><figcaption>Caption</figcaption></figure><p>Outside</p>');
+    const selection = parseSelection(JSON.stringify({ ...valid, keep: [[1, 2]] }), converted.blocks.length);
+    expect(converted.blockNodes[1]).toHaveLength(2);
+    expect(assembleSelection(selection, converted)).toBe('# Title\n\n![Caption](images/x.png)\n\nCaption');
+  });
+  it("matching leading H1 is preserved", () => {
+    const converted = htmlToBlocks('<h1><a href="https://example.com"><em>Article</em>&nbsp;  title</a></h1><p>Body</p>');
+    const selection = parseSelection(JSON.stringify({ ...valid, title: ' Article title ' }), 2);
+    const body = assembleSelection(selection, converted);
+    expect(body).toBe(converted.blocks.join('\n\n'));
+    expect(body.match(/^# /gm)).toHaveLength(1);
+  });
+  it("site H1 gets the article title prepended", () => {
+    const converted = htmlToBlocks('<h1>Site name</h1><h2>Article title</h2>');
+    const selection = parseSelection(JSON.stringify({ ...valid, title: 'Article title' }), 2);
+    expect(assembleSelection(selection, converted)).toBe('# Article title\n\n# Site name\n\n## Article title');
+  });
+  it("no H1 gets the article title", () => {
+    const converted = htmlToBlocks('<p>paragraph</p><p>more</p><p>end</p>');
+    const selection = parseSelection(JSON.stringify({ ...valid, title: 'Original title' }), 3);
+    expect(assembleSelection(selection, converted)).toBe('# Original title\n\nparagraph\n\nmore');
+  });
+  it("exact ranges", () => {
+    const selection = parseSelection(JSON.stringify({ ...valid, keep: [[1, 1], [3, 3]] }), 3);
+    expect(assembleSelection(selection, htmlToBlocks('<h1>Title</h1><p>gap</p><p><em>exact</em></p>'))).toBe('# Title\n\n*exact*');
+  });
+});

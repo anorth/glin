@@ -28,7 +28,7 @@ export function parseHtml(html: string): HTMLElement {
 
 const EXTRACTION_ATTRIBUTES = new Set([
   "href", "src", "alt", "title", "name", "property", "content", "datetime",
-  "colspan", "rowspan", "start", "lang",
+  "colspan", "rowspan", "start", "lang", "aria-label",
 ]);
 const EXTRACTION_BLOCKS = new Set([
   "html", "head", "body", "address", "article", "aside", "blockquote", "caption",

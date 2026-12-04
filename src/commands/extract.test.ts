@@ -11,8 +11,8 @@ import { registerExtractCommand } from "./extract.js";
 const ARCHIVE = "raw/example.com/blog-my-post";
 const DIRECTORY = "sources/example.com";
 const OUTPUT = "sources/example.com/My Post.md";
-const HTML = "<html><body><h1>Hi</h1><p>Body</p></body></html>";
-const REDUCED_HTML = "<html>\n<body>\n<h1>Hi</h1>\n<p>Body</p></body></html>";
+const HTML = "<html><body><h1>My Post</h1><p>Paragraph.</p></body></html>";
+const BLOCKS = "[BLOCK 1]\n# My Post\n\n[BLOCK 2]\nParagraph.";
 let kbRoot: string;
 
 afterEach(async () => {
@@ -50,6 +50,10 @@ process.stdin.on("end", () => {
     process.stdout.write(process.env.PI_STUB_BODY);
     return;
   }
+  if (system.startsWith("You select article content")) {
+    process.stdout.write(JSON.stringify({keep: [[1, 2]], title: "My Post", description: "A short navigation description."}));
+    return;
+  }
   if (system.startsWith("You write navigation metadata")) {
     const fields = { description: "A short navigation description.", author: null, publication: null };
     const fence = String.fromCharCode(96, 96, 96);
@@ -65,7 +69,6 @@ const PI_FLAGS = [
 ];
 
 const BODY_CUE = "Return only the markdown body (no frontmatter, no preamble, no fences). Start with an H1 title.";
-const SUMMARY_CUE = "Reply with a single JSON object only — no markdown fences, no preamble, no commentary.";
 
 async function withPi(stub: string | null, fn: () => Promise<void>): Promise<void> {
   const saved = {
@@ -131,19 +134,17 @@ const MIDDLE = "The missing middle paragraph contains important details about th
 const END = "Last article paragraph with enough words to establish the ending.";
 
 describe("missing blocks CLI", () => {
-  it("finish fails then override writes", async () => {
+  it("finish reports gaps and writes", async () => {
     await setup();
     await writeFile(join(kbRoot, ARCHIVE, "index.html"), `<p>${START}</p><p>${MIDDLE}</p><p>${END}</p>`);
     const prepared = await extractCli("prepare", [ARCHIVE, DIRECTORY]);
     const job = JSON.parse(prepared.stdout);
-    await writeFile(join(kbRoot, job.body), `# My Post\n\n${START}\n\n${END}`);
-    await writeFile(join(kbRoot, job.fields), JSON.stringify({ description: "A useful article." }));
-    const failure = await extractCli("finish", [job.workDir]);
-    expect(failure).toEqual({ code: 1, stdout: "", stderr: `glin extract finish: 1 blocks missing:\n- <p> ${MIDDLE}` });
-    expect(existsSync(join(kbRoot, job.workDir))).toBe(true);
-    const allowed = await extractCli("finish", [job.workDir, "--allow-missing"]);
-    expect(allowed.code).toBe(0);
-    expect(JSON.parse(allowed.stdout)).toMatchObject({ output: OUTPUT, missing: [{ tag: "p", text: MIDDLE }] });
+    await writeFile(join(kbRoot, job.selection), JSON.stringify({ keep: [[1, 1], [3, 3]], title: "My Post", description: "A useful article." }));
+    const result = await extractCli("finish", [job.workDir]);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(JSON.parse(result.stdout)).toMatchObject({ output: OUTPUT, gaps: [{ block: 2, text: MIDDLE }] });
+    expect(JSON.parse(result.stdout)).not.toHaveProperty('missing');
     expect(existsSync(join(kbRoot, job.workDir))).toBe(false);
   });
 
@@ -167,17 +168,16 @@ describe("missing blocks CLI", () => {
     expect(error.stderr).toContain("glin extract check:");
   });
 
-  it("run fails without repair or retry", async () => {
+  it("run reports gaps without repair", async () => {
     await setup();
     await writeFile(join(kbRoot, ARCHIVE, "index.html"), `<p>${START}</p><p>${MIDDLE}</p><p>${END}</p>`);
     await withPi(PI_STUB, async () => {
-      process.env.PI_STUB_BODY = `# My Post\n\n${START}\n\n${END}`;
+      process.env.PI_STUB_BODY = JSON.stringify({keep: [[1, 1], [3, 3]], title: "My Post", description: "A useful article."});
       const result = await runExtractCli([ARCHIVE, DIRECTORY]);
-      expect(result.code).toBe(1);
-      expect(result.stderr).toContain(`1 blocks missing:\n- <p> ${MIDDLE}`);
-      expect(result.stderr).toContain("Work directory kept");
-      expect(await stubCalls()).toHaveLength(2);
-      expect(existsSync(join(kbRoot, OUTPUT))).toBe(false);
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.stdout).gaps).toEqual([{ block: 2, text: MIDDLE }]);
+      expect(await stubCalls()).toHaveLength(1);
+      expect(existsSync(join(kbRoot, OUTPUT))).toBe(true);
     });
   });
 });
@@ -205,29 +205,14 @@ describe("pi driver", () => {
       const result = await runExtractCli([ARCHIVE, DIRECTORY]);
       expect(result).toMatchObject({ code: 0, stderr: "" });
       expect(JSON.parse(result.stdout)).toMatchObject({ output: OUTPUT, adopted: [], deduplicated: [] });
-      const htmlPrompt = await readFile(join(SKILL_ROOT, "prompts", "extract-html.md"), "utf8");
-      const summaryPrompt = await readFile(join(SKILL_ROOT, "prompts", "summary.md"), "utf8");
+      const htmlPrompt = await readFile(join(SKILL_ROOT, "prompts", "select-html.md"), "utf8");
       const calls = await stubCalls();
       expect(calls.map((call) => call.argv)).toEqual([
         [...PI_FLAGS, "--system-prompt", htmlPrompt, "--append-system-prompt", ""],
-        [...PI_FLAGS, "--system-prompt", summaryPrompt, "--append-system-prompt", ""],
       ]);
-      expect(calls[0].stdin).toBe([
-        `<file name="${ARCHIVE}/index.html">`,
-        REDUCED_HTML,
-        "</file>",
-        "",
-        "Extract the main content of this HTML page into faithful markdown.",
-        BODY_CUE,
-      ].join("\n"));
-      expect(calls[1].stdin).toBe([
-        "Extract navigation metadata for the following article:",
-        SUMMARY_CUE,
-        "",
-        "# My Post\n\nParagraph.",
-      ].join("\n"));
-      expect(calls[0].stdin).toContain(BODY_CUE);
-      expect(calls[1].stdin).toContain(SUMMARY_CUE);
+      expect(calls[0].stdin).toMatch(/<file name=".glin\/work\/[^/]+\/blocks.md">/);
+      expect(calls[0].stdin).toContain(BLOCKS);
+      expect(calls[0].stdin).toContain("Return only the selection JSON object");
       const document = await readFile(join(kbRoot, OUTPUT), "utf8");
       expect(document).toContain('title: "My Post"');
       expect(document).toContain('description: "A short navigation description."');
@@ -242,6 +227,7 @@ describe("pi driver", () => {
       expect(result.code).toBe(0);
       const pdfPrompt = await readFile(join(SKILL_ROOT, "prompts", "extract-pdf.md"), "utf8");
       const calls = await stubCalls();
+      expect(calls).toHaveLength(2);
       expect(calls[0].argv).toContain(pdfPrompt);
       expect(calls[0].stdin.startsWith(`<file name="${ARCHIVE}/document.pdf.txt">\nHello\n</file>`)).toBe(true);
       expect(calls[0].stdin).toContain(BODY_CUE);
@@ -285,6 +271,32 @@ describe("pi driver", () => {
     });
   });
 
+  it("invalid selection retries once with identical input", async () => {
+    await setup();
+    await withPi(PI_STUB, async () => {
+      process.env.PI_STUB_BODY = '{"keep":[[1,99]],"title":"My Post","description":"Article"}';
+      const result = await runExtractCli([ARCHIVE, DIRECTORY]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('selection: range [1, 99] is out of bounds (1-2)');
+      const calls = await stubCalls();
+      expect(calls).toHaveLength(2);
+      expect(calls[0]).toEqual(calls[1]);
+      expect(result.stderr).toContain('Work directory kept');
+    });
+  });
+
+  it("bad JSON retries and recovers", async () => {
+    await setup();
+    const stub = PI_STUB.replace('process.stdout.write(process.env.PI_STUB_BODY);',
+      'process.stdout.write(fs.readFileSync(process.env.PI_STUB_LOG, "utf8").trim().split("\\n").length === 1 ? "{" : process.env.PI_STUB_BODY);');
+    await withPi(stub, async () => {
+      process.env.PI_STUB_BODY = JSON.stringify({ keep: [[1, 2]], title: "My Post", description: 'Recovered' });
+      const result = await runExtractCli([ARCHIVE, DIRECTORY]);
+      expect(result.code).toBe(0);
+      expect(await stubCalls()).toHaveLength(2);
+    });
+  });
+
   it("pi failure", async () => {
     await setup();
     await withPi(PI_STUB, async () => {
@@ -299,7 +311,7 @@ describe("pi driver", () => {
   });
 
   it("no H1 before summary", async () => {
-    await setup();
+    await setup({ pdf: true });
     const reply = `not markdown ${"x".repeat(250)}`;
     await withPi(PI_STUB, async () => {
       process.env.PI_STUB_BODY = reply;
@@ -328,24 +340,18 @@ describe("custom CLI driver", () => {
       const result = await runExtractCli([ARCHIVE, DIRECTORY, "--cli", "pi 'argument with spaces'"]);
       expect(result).toMatchObject({ code: 0, stderr: "" });
       const calls = await stubCalls();
-      expect(calls).toHaveLength(2);
-      expect(calls.map((call) => call.argv)).toEqual([["argument with spaces"], ["argument with spaces"]]);
-      const htmlPrompt = await readFile(join(SKILL_ROOT, "prompts/extract-html.md"), "utf8");
-      const summaryPrompt = await readFile(join(SKILL_ROOT, "prompts/summary.md"), "utf8");
-      expect(calls[0].stdin).toBe([
-        htmlPrompt.trimEnd(), "", `<file name="${ARCHIVE}/index.html">`, REDUCED_HTML, "</file>", "",
-        "Extract the main content of this HTML page into faithful markdown.", BODY_CUE,
-      ].join("\n"));
-      expect(calls[1].stdin).toBe([
-        summaryPrompt.trimEnd(), "", "Extract navigation metadata for the following article:", SUMMARY_CUE,
-        "", "# My Post\n\nParagraph.",
-      ].join("\n"));
+      expect(calls).toHaveLength(1);
+      expect(calls[0].argv).toEqual(["argument with spaces"]);
+      const htmlPrompt = await readFile(join(SKILL_ROOT, "prompts/select-html.md"), "utf8");
+      expect(calls[0].stdin.startsWith(htmlPrompt.trimEnd() + "\n\n<file")).toBe(true);
+      expect(calls[0].stdin).toContain(BLOCKS);
+      expect(calls[0].stdin).toContain("Return only the selection JSON object");
       expect(await readFile(join(kbRoot, OUTPUT), "utf8")).toContain("# My Post\n\nParagraph.");
     });
   });
 
   it("no H1 before summary", async () => {
-    await setup();
+    await setup({ pdf: true });
     await withPi(PI_STUB, async () => {
       process.env.PI_STUB_BODY = "no title";
       const result = await runExtractCli([ARCHIVE, DIRECTORY, "--cli", "pi"]);

@@ -29,15 +29,15 @@ The division is strict and load-bearing:
 
 - **code (`glin` binary) does the deterministic, mechanical work:** fetching, localizing images, regenerating indexes,
    maintaining caches, running search, and `extract prepare` / `finish` (staged input, frontmatter, asset adoption, validation).
-  `extract run` sequences that protocol around two tool-less `pi --print` calls and does not interpret the page.
-- **skills + the LLM do the judgment work:** the extractor's middle step (faithful body and fields),
+  `extract run` sequences that protocol around one tool-less HTML selection call or two PDF calls and does not interpret the page.
+- **skills + the LLM do the judgment work:** the extractor's middle step (HTML block selection and metadata, or faithful PDF body and fields),
   writing and organizing the wiki, deciding what connects to what.
 
 Concretely: `glin fetch` downloads and archives a page faithfully — it does not extract, clean, or interpret content.
 Do not add readability or boilerplate-removal heuristics to it.
 Fetching's only job is to land `raw/` on disk correctly — download the page and its images,
 rewrite image references to the local copies, and keep a truthful record of the original.
-The extractor's middle step (body and fields) is an LLM skill;
+The extractor's middle step (HTML selection and metadata, or PDF body and fields) is an LLM skill;
 `glin extract finish` writes `sources/` after the mechanical half (frontmatter, asset adoption, validation).
 
 `glin init` stamps a KB from `skills/glin/templates/`, including the glin-managed block inside its `AGENTS.md`;

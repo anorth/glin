@@ -6,15 +6,18 @@ export function registerExtractCommand(program: Command): void {
   extract
     .command("prepare")
     .summary("Stage one archive and its destination directory for extraction")
-    .description("Validate raw/<archive> and a destination directory under sources/, then stage input and job files in .glin/work/. The destination is always a directory (trailing slash optional); .md paths are rejected. Finish reuses a source whose raw names this archive, otherwise names it from the extracted H1 title. Prints JSON {workDir, input, kind, body, fields} with KB-relative paths. A fresh prepare clears the previous job for this archive.")
+    .description("Validate raw/<archive> and a destination directory under sources/, then stage input and job files in .glin/work/. The destination is always a directory (trailing slash optional); .md paths are rejected. Finish reuses a source whose raw names this archive, otherwise names it from the extracted H1 title. Prints JSON {workDir, input, kind, selection, archive} for HTML or {workDir, input, kind, body, fields} for PDF with KB-relative paths. A fresh prepare clears the previous job for this archive.")
     .argument("<archive>", "KB-relative archive directory under raw/")
     .argument("<directory>", "KB-relative destination directory under sources/ (trailing slash optional)")
     .action(async (archive: string, output: string, _options, command) => {
       try {
         const { baseDir } = command.optsWithGlobals() as { baseDir?: string };
         const prepared = await prepareExtract({ archive, output, baseDir });
-        const { workDir, input, kind, body, fields } = prepared;
-        console.log(JSON.stringify({ workDir, input, kind, body, fields }));
+        if (prepared.kind === "html") console.log(JSON.stringify(prepared));
+        else {
+          const { workDir, input, kind, body, fields } = prepared;
+          console.log(JSON.stringify({ workDir, input, kind, body, fields }));
+        }
       } catch (error) {
         console.error(`glin extract prepare: ${error instanceof Error ? error.message : String(error)}`);
         process.exitCode = 1;
@@ -23,13 +26,12 @@ export function registerExtractCommand(program: Command): void {
   extract
     .command("finish")
     .summary("Validate a staged job and write the source")
-    .description("Read job.json, body.md (leading H1), and fields.json (description, author, publication); build frontmatter, adopt images, and write the source. HTML jobs fail if text blocks are missing inside the matched article span; --allow-missing writes anyway and adds missing: [{tag, text}] to the JSON result. PDF jobs are unchanged. Reuses a source whose raw names this archive, otherwise uses a sanitized H1 filename with numeric suffixes for occupied names. Prints JSON {output, adopted, deduplicated} with the final output path. Removes the job on success; keeps it on failure.")
+    .description("Read job.json and selection.json for HTML, reconverting input.html to serialize selected nodes as one document (blocks.md is never read); for PDF read body.md (leading H1) and fields.json. Build frontmatter, adopt images, and write the source. HTML jobs always write and report gaps: [{block, text}] for unkept converted blocks with at least 8 words between the first and last kept block. PDF jobs are unchanged. Reuses a source whose raw names this archive, otherwise uses a sanitized plain-text H1 filename with numeric suffixes for occupied names. Prints JSON {output, adopted, deduplicated, gaps} for HTML or {output, adopted, deduplicated} for PDF. Removes the job on success; keeps it on failure.")
     .argument("<workDir>", "KB-relative .glin/work/<id> directory returned by prepare")
-    .option("--allow-missing", "Write despite missing HTML blocks and include them in the JSON result")
-    .action(async (workDir: string, options: { allowMissing?: boolean }, command) => {
+    .action(async (workDir: string, _options, command) => {
       try {
         const { baseDir } = command.optsWithGlobals() as { baseDir?: string };
-        console.log(JSON.stringify(await finishExtract({ workDir, baseDir, allowMissing: options.allowMissing })));
+        console.log(JSON.stringify(await finishExtract({ workDir, baseDir })));
       } catch (error) {
         console.error(`glin extract finish: ${error instanceof Error ? error.message : String(error)}`);
         process.exitCode = 1;
@@ -52,7 +54,7 @@ export function registerExtractCommand(program: Command): void {
   extract
     .command("run")
     .summary("Prepare, extract through a harness CLI, and finish one archive")
-    .description("Run prepare, two harness calls (body, then fields), and finish. Missing HTML blocks fail with their snippets, without repair or retry. --cli runs a shell command from the KB root; each call receives the system prompt, a blank line, then framing/cues and input on stdin, and must return only the body or fields JSON on stdout. The command carries its own model. Without --cli, runs tool-less pi --print; --model is optional and otherwise Pi uses its own default. The destination is always a directory under sources/ (trailing slash optional); .md paths are rejected. Finish names from the H1 or reuses a source for this archive, adding numeric suffixes for occupied names. Prints finish's JSON {output, adopted, deduplicated}. Failed jobs remain in .glin/work/.")
+    .description("Run prepare, one HTML selection call or two PDF calls (body, then fields), and finish. Invalid HTML selections retry once with the same input; HTML selection gaps are reported as gaps: [{block, text}] in the JSON result and do not prevent writing. --cli runs a shell command from the KB root; each call receives the system prompt, a blank line, then framing/cues and input on stdin, and must return only selection JSON for HTML, or body then fields JSON for PDF on stdout. The command carries its own model. Without --cli, runs tool-less pi --print; --model is optional and otherwise Pi uses its own default. The destination is always a directory under sources/ (trailing slash optional); .md paths are rejected. Finish names from the H1 or reuses a source for this archive, adding numeric suffixes for occupied names. Prints finish's JSON, including gaps for HTML. Failed jobs remain in .glin/work/.")
     .argument("<archive>", "KB-relative archive directory under raw/")
     .argument("<directory>", "KB-relative destination directory under sources/ (trailing slash optional)")
     .option("--cli <command>", "Headless harness shell command (carries its own model)")

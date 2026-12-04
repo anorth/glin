@@ -40,7 +40,7 @@ Dispatch up to four distinct archives in parallel, wait for their one-line resul
 Do not prepare the same archive concurrently.
 Different archives may share a destination directory.
 The subagent needs workspace reads and writes and shell access to the glin script, but no network access.
-It handles prepare, all raw reads, body and metadata writing, and finish in its own context.
+It handles prepare, all staged reads, selection or body and metadata writing, and finish in its own context.
 
 ## Harness CLI
 
@@ -52,18 +52,25 @@ glin extract run raw/example.com/my-post sources/example.com --cli '<headless ha
 
 Run once per archive, waiting for it to finish before the next.
 The command runs from the KB root and receives the system prompt, a blank line, then the framed input and response cues on stdin.
-It must return only the markdown body on the first call and only fields JSON on the second call, on stdout.
+For HTML, it returns only selection JSON (ranges, required exact article title and metadata) in one call.
+The title is copied, never rewritten or replaced by the site name. Keep the article H1 block when present.
+Finish preserves a leading H1 whose plain text matches the title after whitespace normalization,
+otherwise it prepends an H1 with that title.
+For PDF, it returns only the markdown body on the first call and fields JSON on the second, on stdout.
 Choose flags that suppress interactive prompts and keep logs off stdout; `--cli` carries its own model.
 Do not combine `--cli` with `--model`.
-The driver runs prepare and finish and prints finish's JSON (`output`, `adopted`, `deduplicated`).
+The driver runs prepare and finish and prints finish's JSON (`output`, `adopted`, `deduplicated`, plus `gaps` for HTML).
 On failure, it prints the error on stderr and keeps the work directory for inspection.
-Missing HTML blocks fail the driver with their snippets; it does not repair or retry.
+Invalid HTML JSON or selections retry once with the same input, then fail.
+HTML finish and run always write the source and report `gaps: [{block, text}]` (an empty array when there are none).
+These are unkept converted blocks with at least 8 words between the first and last kept block;
+short gaps and unkept blocks outside the selected span are not flagged.
+Gaps are informational and never cause failure or repair.
 Do not extract inline in the main agent.
 
 ## Results
 
 Collect `ok <output>` or `failed <archive>: <reason>`, using the final `output` path printed by finish.
-The extractor may return `ok <output> (allowed N missing)` when the remaining flagged blocks are clearly page chrome.
 Do not read raw input or resulting sources in the main agent.
 Finish preserves sources from other archives, adding numeric suffixes such as `My Post 2.md` for occupied names.
 Re-extraction of the same archive overwrites the source; do not ask for confirmation.

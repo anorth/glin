@@ -15,6 +15,6 @@ glin extract run raw/example.com/my-post sources/example.com --model provider/id
 ```
 
 Without `--model`, Pi uses its own default.
-The driver runs two tool-less `pi --print` calls, then finish; it does not read the raw input into the main agent.
+The driver runs one tool-less `pi --print` selection call for HTML, or two calls (body and fields) for PDF, then finish; it does not read the raw input into the main agent.
 Report `ok <output>` from finish's JSON, or `failed <archive>: <reason>`, then run `glin index` after all archives.
 On a missing-key or unknown-model error, stop and ask the user which provider/id to use.

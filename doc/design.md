@@ -319,7 +319,8 @@ Claude Code and Codex are first-class; Pi is best-effort.
   symlinked into `.claude/skills/glin`.
   One skill means one script and no name collisions with the user's other skills.
 - **Extraction is a two-command protocol around a cheap extractor.**
-  `glin extract prepare` stages the input; something cheap writes the body and fields;
+  `glin extract prepare` stages numbered converted blocks for HTML or text for PDF;
+  something cheap selects HTML block ranges and metadata, or writes the PDF body and fields;
   `glin extract finish` does everything mechanical.
   The "something cheap" is the harness's general-purpose subagent following the static `extractor.md`,
   or a headless harness command driven by `glin extract run --cli`.
@@ -347,7 +348,8 @@ extract, clean, or interpret its content — content extraction (deciding what t
 reach for a readability/boilerplate-removal library; that is exactly the
 complexity glin deliberately avoids, because that task can't be well-defined in
 code and the LLM's instincts are better. Do not add content-extraction heuristics
-to glin. The extract protocol follows the same line: `prepare` and `finish` are code; the body and fields are judgment.
+to glin. The extract protocol follows the same line: `prepare` and `finish` are code; HTML conversion and exact block assembly are mechanical; block selection and metadata are judgment.
+PDF body and fields remain judgment.
 
 ### 5.4 Tooling vs. data, and ownership
 
@@ -408,17 +410,34 @@ and the installed skill, and never touches human-owned content.
   Pi-era KBs are migrated by hand.
 - **`extract prepare <archive> <directory>`** validates the paths and the archive, including `meta.json`,
   so a broken archive fails before any model call.
-  It stages reduced HTML, or unpdf text for a PDF, in a work directory under `.glin/work/`.
+  It stages reduced `input.html` and numbered markdown `blocks.md` for HTML, or unpdf `input.txt` for a PDF,
+  in a work directory under `.glin/work/`.
+  HTML returns `{workDir, kind, input, selection, archive}`; PDF keeps `{workDir, kind, input, body, fields}`.
   HTML reduction removes non-content markup and attributes and adds line breaks at block boundaries,
   preserving content structure, literal preformatted text, and image paths; article selection remains the LLM's job.
   The raw archive stays untouched.
   A repeat prepare resets that archive's job.
-- **`extract finish <workDir>`** turns body and fields into a source node:
+- **`extract finish <workDir>`** reconverts staged `input.html` (never reads `blocks.md`), validates `selection.json`,
+  and serializes the selected top-level mdast nodes as a single document, with the required exact article title.
+  The node groups correspond exactly to the numbered blocks, including grouped figures.
+  The serializer uses default options and its join rules preserve adjacent list boundaries and numbering;
+  the separately serialized numbered blocks shown to the model are unchanged.
+  Ranges must be non-empty, ascending, in bounds and non-overlapping.
+  The selection title must be a non-empty single-line string copied from the article, never the site name.
+  If the first kept block is an H1 whose plain text matches that title after whitespace normalization, it is preserved;
+  otherwise finish prepends an H1 with the selected title. PDF still reads `body.md` and `fields.json`.
+  Finish flags selection gaps: unkept converted blocks with at least 8 words (counted using `markdownText`)
+  between the first and last kept block. Short gaps and unkept blocks outside that span are not flagged.
+  Gaps never prevent writing: every HTML finish result includes `gaps: [{block, text}]`,
+  with block numbers and text previews (an empty array when there are none).
+  HTML finish does not use text matching; `extract check` retains the existing read-only text-matching audit.
+  It turns the body and metadata into a source node:
   frontmatter from `meta.json` plus fields, eager asset adoption (§4.8), image-reference validation.
   - The destination is always a directory under `sources/`, with a trailing slash optional.
     Explicit `.md` output paths are rejected by prepare and run.
     Finish reuses an existing source there that came from the same archive;
-    otherwise it names the file from the body's H1, replacing unsafe characters with spaces,
+    otherwise it names the file from the body's H1 plain text (without link or emphasis markup),
+    replacing unsafe characters with spaces,
     collapsing whitespace, trimming trailing dots/spaces, capping the stem at 200 UTF-8 bytes,
     and refusing hidden or reserved names.
   - Finish never overwrites a source from a different archive, nor one with no `raw` (hand-made or older).
@@ -428,14 +447,17 @@ and the installed skill, and never touches human-owned content.
     so parallel extractions with the same title can't lose a source.
   - On failure, the work directory is kept for inspection.
 - **`extract run <archive> <directory> [--cli '<command>'] [--model provider/id]`** is the harness CLI driver.
-  It runs prepare, two harness calls (body, then fields), and finish.
+  It runs prepare, one HTML selection call or two PDF calls (body, then fields), and finish.
+  HTML uses `prompts/select-html.md` with framed `blocks.md` and returns selection JSON including metadata.
+  JSON or selection errors retry once with the same input, then fail.
+  HTML selection gaps are reported as `gaps: [{block, text}]` and never prevent writing; the driver does not repair them.
   Custom commands run via the shell from the KB root and receive the system prompt, a blank line,
   then the existing framing/cues and input on stdin; only the reply belongs on stdout.
   `--cli` carries its own model; combining it with `--model` is an error.
   Without `--cli`, it runs tool-less `pi --print` with `--no-session`, `--no-context-files`,
   `--no-skills`, `--no-extensions`, `--system-prompt`, and an empty `--append-system-prompt`.
   `--model` is passed only when supplied; otherwise Pi uses its own default.
-  It fails straight after the body call when the reply has no H1, keeping the work directory on failure.
+  For PDF, it fails straight after the body call when the reply has no H1. Failed jobs stay on disk.
 
 **Output convention.** If a command's product is a **document**, print it raw to stdout (`read`);
 if its product is a **record of an action**, print JSON to stdout (`fetch`, `extract`).
@@ -494,7 +516,7 @@ The end-to-end loop, mostly agent-driven:
   The check runs once per command, from a hook in `cli.ts` that skips `init` and `upgrade`.
 - **Static extractor instructions ship with the skill.**
   `extractor.md` has no substitutions: it runs prepare, reads all staged input (chunked reads allowed),
-  writes body and fields using the referenced prompts, runs finish, and returns one line.
+  writes HTML selection JSON or PDF body and fields using the referenced prompts, runs finish, and returns one line.
   It uses dedicated file read/write tools when available, otherwise shell file I/O with chunked reads as needed.
   Shell use is limited to glin and file I/O; scripts must not select content or generate prose.
   This fallback is needed for harnesses such as Codex that expose file reads through the shell.
