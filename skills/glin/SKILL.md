@@ -21,7 +21,7 @@ Read the relevant procedure before starting. If `PI_CODING_AGENT` is set, also r
    Use `glin read` to inspect pages such as listings without archiving them.
    Archives live at `raw/<domain>/[<group>/]<slug>/`, with `meta.json` and `index.html` or `document.pdf`.
 2. **Extract by default.** After fetching, follow [extract.md](extract.md) to create sources and regenerate indexes.
-   Skip extraction when the user asks only to fetch, archive or download, or explicitly says not to extract.
+   Skip extraction only when the user says not to extract, for example "just archive it" or "don't extract".
 3. **Curate.** Write and organize `wiki/` following `AGENTS.md`, then run `glin index`.
 4. **Answer questions.** Navigate directory indexes and descriptions, follow links, and read the nodes needed.
    Use `glin search "<query>"` for focused retrieval.
