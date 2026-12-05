@@ -42,6 +42,8 @@ Human-owned sections describe this KB's topic and conventions, including the org
 Do not edit this block because `glin upgrade` regenerates it.
 Writing and organizing `wiki/` needs only these conventions.
 For `raw/`, `sources/`, setup, upgrades or tools, load `.agents/skills/glin/SKILL.md`.
+A request to fetch, add or save a URL, or to read a URL into this knowledge base, adds that page by loading `.agents/skills/glin/SKILL.md` and following its fetch procedure, rather than by the harness's web-fetch tool or subagent.
+Asking what a page says without adding it may use the harness's web-fetch tool.
 If the skill or its `scripts/glin.mjs` is missing, tell the user glin isn't installed or set up properly.
 Suggest `npx skills add anorth/glin`, then `glin init`, and do not fetch or extract by other means.
 

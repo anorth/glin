@@ -2,8 +2,9 @@
 name: glin
 description: >-
   Build or maintain a glin KB: setup and upgrade, collecting (discover, fetch),
-  extracting, searching and indexing. Load for anything writing to raw/ or sources/,
-  or using glin's tools. Writing and organizing wiki/ needs only the KB's AGENTS.md.
+  extracting, searching and indexing. Use in a glin KB when the user asks to fetch,
+  add or save a URL, or to read a URL into the KB, and for anything writing to raw/
+  or sources/, or using glin's tools. Writing and organizing wiki/ needs only the KB's AGENTS.md.
 ---
 
 # glin
