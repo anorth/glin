@@ -447,10 +447,13 @@ and the installed skill, and never touches human-owned content.
     so parallel extractions with the same title can't lose a source.
   - On failure, the work directory is kept for inspection.
 - **`extract run <archive> <directory> [--cli '<command>'] [--model provider/id]`** is the harness CLI driver.
-  It runs prepare, one HTML selection call or two PDF calls (body, then fields), and finish.
+  It runs prepare, HTML selection or two PDF calls (body, then fields), and finish.
   HTML uses `prompts/select-html.md` with framed `blocks.md` and returns selection JSON including metadata.
   JSON or selection errors retry once with the same input, then fail.
-  HTML selection gaps are reported as `gaps: [{block, text}]` and never prevent writing; the driver does not repair them.
+  When the first valid HTML selection has gaps, the driver makes one second-look call with the selection and gaps.
+  A valid reply replaces the selection; a failed or invalid reply leaves the first selection intact,
+  with one line on stderr.
+  Finish reports the final gaps as `gaps: [{block, text}]`; gaps never prevent writing.
   Custom commands run via the shell from the KB root and receive the system prompt, a blank line,
   then the existing framing/cues and input on stdin; only the reply belongs on stdout.
   `--cli` carries its own model; combining it with `--model` is an error.
@@ -517,6 +520,7 @@ The end-to-end loop, mostly agent-driven:
 - **Static extractor instructions ship with the skill.**
   `extractor.md` has no substitutions: it runs prepare, reads all staged input (chunked reads allowed),
   writes HTML selection JSON or PDF body and fields using the referenced prompts, runs finish, and returns one line.
+  If HTML finish reports a non-empty `gaps`, it prepares the same archive once more, reviews the gaps, and finishes a final selection.
   It uses dedicated file read/write tools when available, otherwise shell file I/O with chunked reads as needed.
   Shell use is limited to glin and file I/O; scripts must not select content or generate prose.
   This fallback is needed for harnesses such as Codex that expose file reads through the shell.

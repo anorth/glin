@@ -83957,15 +83957,43 @@ async function runExtract(options2) {
         "",
         "Return only the selection JSON object (no preamble, no commentary)."
       ].join("\n");
+      let firstReply = "";
+      let gaps = [];
       for (let attempt = 0; attempt < 2; attempt++) {
         const reply = await harnessPrint({ model, cli: options2.cli, cwd: kbRoot, systemPrompt, stdin });
         await writeFile2(join8(kbRoot, prepared.selection), reply);
         try {
-          assembleSelection(parseSelection(reply, converted.blocks.length), converted);
+          const selection = parseSelection(reply, converted.blocks.length);
+          assembleSelection(selection, converted);
+          firstReply = reply;
+          gaps = findSelectionGaps(selection, converted.blocks);
           break;
         } catch (error) {
           if (attempt === 1) throw error;
         }
+      }
+      if (gaps.length) {
+        let refinedReply;
+        try {
+          const secondInput = [
+            stdin,
+            "",
+            "Previous selection JSON:",
+            firstReply,
+            "",
+            "Skipped blocks:",
+            ...gaps.map((gap) => `[BLOCK ${gap.block}] ${gap.text}`),
+            "",
+            "These blocks inside the article were skipped. Article text often continues after embedded cards, images and promotions. Check each one and its section, and return the final selection JSON, dropping only chrome or promotion."
+          ].join("\n");
+          const reply = await harnessPrint({ model, cli: options2.cli, cwd: kbRoot, systemPrompt, stdin: secondInput });
+          assembleSelection(parseSelection(reply, converted.blocks.length), converted);
+          refinedReply = reply;
+        } catch (error) {
+          const reason = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ");
+          options2.log?.(`second look rejected (${reason}); kept the first selection`);
+        }
+        if (refinedReply !== void 0) await writeFile2(join8(kbRoot, prepared.selection), refinedReply);
       }
       return await finishExtract({ workDir: prepared.workDir, baseDir: kbRoot });
     }
@@ -84360,10 +84388,11 @@ function registerExtractCommand(program3) {
       process.exitCode = 1;
     }
   });
-  extract.command("run").summary("Prepare, extract through a harness CLI, and finish one archive").description("Run prepare, one HTML selection call or two PDF calls (body, then fields), and finish. Invalid HTML selections retry once with the same input; HTML selection gaps are reported as gaps: [{block, text}] in the JSON result and do not prevent writing. --cli runs a shell command from the KB root; each call receives the system prompt, a blank line, then framing/cues and input on stdin, and must return only selection JSON for HTML, or body then fields JSON for PDF on stdout. The command carries its own model. Without --cli, runs tool-less pi --print; --model is optional and otherwise Pi uses its own default. The destination is always a directory under sources/ (trailing slash optional); .md paths are rejected. Finish names from the H1 or reuses a source for this archive, adding numeric suffixes for occupied names. Prints finish's JSON, including gaps for HTML. Failed jobs remain in .glin/work/.").argument("<archive>", "KB-relative archive directory under raw/").argument("<directory>", "KB-relative destination directory under sources/ (trailing slash optional)").option("--cli <command>", "Headless harness shell command (carries its own model)").option("--model <provider/id>", "Model for the default Pi command only; cannot combine with --cli").action(async (archive, output, options2, command) => {
+  extract.command("run").summary("Prepare, extract through a harness CLI, and finish one archive").description("Run prepare, HTML selection or two PDF calls (body, then fields), and finish. Invalid HTML selections retry once with the same input. If the first valid selection has gaps, one second-look call may replace it; a failed or invalid reply keeps the first selection and is noted on stderr. HTML gaps are reported as gaps: [{block, text}] in the JSON result and do not prevent writing. --cli runs a shell command from the KB root; each call receives the system prompt, a blank line, then framing/cues and input on stdin, and must return only selection JSON for HTML, or body then fields JSON for PDF on stdout. The command carries its own model. Without --cli, runs tool-less pi --print; --model is optional and otherwise Pi uses its own default. The destination is always a directory under sources/ (trailing slash optional); .md paths are rejected. Finish names from the H1 or reuses a source for this archive, adding numeric suffixes for occupied names. Prints finish's JSON, including gaps for HTML. Failed jobs remain in .glin/work/.").argument("<archive>", "KB-relative archive directory under raw/").argument("<directory>", "KB-relative destination directory under sources/ (trailing slash optional)").option("--cli <command>", "Headless harness shell command (carries its own model)").option("--model <provider/id>", "Model for the default Pi command only; cannot combine with --cli").action(async (archive, output, options2, command) => {
     try {
       const { baseDir } = command.optsWithGlobals();
-      console.log(JSON.stringify(await runExtract({ archive, output, model: options2.model, cli: options2.cli, baseDir })));
+      const log = (message) => console.error(`glin extract run: ${message}`);
+      console.log(JSON.stringify(await runExtract({ archive, output, model: options2.model, cli: options2.cli, baseDir, log })));
     } catch (error) {
       console.error(`glin extract run: ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = 1;

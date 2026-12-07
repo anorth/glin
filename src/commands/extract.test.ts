@@ -41,6 +41,12 @@ process.stdin.on("end", () => {
   const stdin = Buffer.concat(chunks).toString("utf8");
   const argv = process.argv.slice(2);
   fs.appendFileSync(process.env.PI_STUB_LOG, JSON.stringify({ argv, stdin }) + "\\n");
+  if (process.env.PI_STUB_REPLIES) {
+    const replies = JSON.parse(process.env.PI_STUB_REPLIES);
+    const count = fs.readFileSync(process.env.PI_STUB_LOG, "utf8").trim().split("\\n").length;
+    process.stdout.write(replies[count - 1]);
+    return;
+  }
   if (process.env.PI_STUB_FAIL === "1") {
     process.stderr.write("stub failed\\n");
     process.exit(1);
@@ -76,6 +82,7 @@ async function withPi(stub: string | null, fn: () => Promise<void>): Promise<voi
     PI_STUB_LOG: process.env.PI_STUB_LOG,
     PI_STUB_FAIL: process.env.PI_STUB_FAIL,
     PI_STUB_BODY: process.env.PI_STUB_BODY,
+    PI_STUB_REPLIES: process.env.PI_STUB_REPLIES,
   };
   const bin = await mkdtemp(join(tmpdir(), "glin-pi-"));
   try {
@@ -94,6 +101,8 @@ async function withPi(stub: string | null, fn: () => Promise<void>): Promise<voi
     else process.env.PI_STUB_FAIL = saved.PI_STUB_FAIL;
     if (saved.PI_STUB_BODY === undefined) delete process.env.PI_STUB_BODY;
     else process.env.PI_STUB_BODY = saved.PI_STUB_BODY;
+    if (saved.PI_STUB_REPLIES === undefined) delete process.env.PI_STUB_REPLIES;
+    else process.env.PI_STUB_REPLIES = saved.PI_STUB_REPLIES;
     await rm(bin, { recursive: true, force: true });
   }
 }
@@ -168,16 +177,30 @@ describe("missing blocks CLI", () => {
     expect(error.stderr).toContain("glin extract check:");
   });
 
-  it("run reports gaps without repair", async () => {
+  it.each([
+    ["restored gap", [[1, 1], [3, 3]], JSON.stringify({ keep: [[1, 3]], title: "My Post", description: "A useful article." }), true, 2],
+    ["invalid second look", [[1, 1], [3, 3]], "{", false, 2],
+    ["no gap", [[1, 3]], "{", true, 1],
+  ])("%s", async (_name, keep, secondReply, restored, count) => {
     await setup();
     await writeFile(join(kbRoot, ARCHIVE, "index.html"), `<p>${START}</p><p>${MIDDLE}</p><p>${END}</p>`);
     await withPi(PI_STUB, async () => {
-      process.env.PI_STUB_BODY = JSON.stringify({keep: [[1, 1], [3, 3]], title: "My Post", description: "A useful article."});
-      const result = await runExtractCli([ARCHIVE, DIRECTORY]);
+      const first = JSON.stringify({ keep, title: "My Post", description: "A useful article." });
+      process.env.PI_STUB_REPLIES = JSON.stringify([first, secondReply]);
+      const result = await runExtractCli([ARCHIVE, DIRECTORY, "--cli", "pi"]);
       expect(result.code).toBe(0);
-      expect(JSON.parse(result.stdout).gaps).toEqual([{ block: 2, text: MIDDLE }]);
-      expect(await stubCalls()).toHaveLength(1);
-      expect(existsSync(join(kbRoot, OUTPUT))).toBe(true);
+      expect(JSON.parse(result.stdout).gaps).toEqual(restored ? [] : [{ block: 2, text: MIDDLE }]);
+      const calls = await stubCalls();
+      expect(calls).toHaveLength(count);
+      if (restored) expect(result.stderr).not.toContain("second look");
+      else expect(result.stderr.trim()).toBe("glin extract run: second look rejected (selection: invalid JSON); kept the first selection");
+      if (count === 2) {
+        expect(calls[1].stdin).toContain(first);
+        expect(calls[1].stdin).toContain(`[BLOCK 2] ${MIDDLE}`);
+        expect(calls[1].stdin).toContain("These blocks inside the article were skipped. Article text often continues after embedded cards, images and promotions. Check each one and its section, and return the final selection JSON, dropping only chrome or promotion.");
+      }
+      const source = await readFile(join(kbRoot, OUTPUT), "utf8");
+      expect(source.includes(MIDDLE)).toBe(restored);
     });
   });
 });

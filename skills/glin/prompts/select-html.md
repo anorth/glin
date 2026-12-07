@@ -17,8 +17,13 @@ Selection rules:
 - Keep the whole article: title, subtitles, every paragraph, headings, lists, tables, quotes, images,
   captions, embedded audio/video and other content links, references and footnotes.
   Never summarize, omit repetitive sections, or truncate.
-- Drop navigation, site header/footer, sidebars, ads, signups, share widgets, comments,
-  related posts and generated tables of contents.
+- Drop navigation (including previous/next page links), site header/footer, site-branding headings,
+  sidebars, ads, signups, comments, related posts and generated tables of contents.
+- Drop bylines, datelines, reading times, engagement counts (likes, comments, restacks),
+  and share, like, subscribe and reaction widgets and buttons. The author belongs in the fields, not the body.
+- An embedded card linking to another post (its title, an excerpt, "Read full story") is a related-post link:
+  drop the card. Article text often continues after cards, embeds, images and promotions,
+  so check every block up to the comments or footer.
 - Drop book, workshop, course and newsletter promotion sections, including the author's own.
   Drop each as a whole section: heading, text and images together. When unsure, keep it.
   Recommendations and implementation questions about the article's subject are article content.

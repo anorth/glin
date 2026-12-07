@@ -52,7 +52,7 @@ glin extract run raw/example.com/my-post sources/example.com --cli '<headless ha
 
 Run once per archive, waiting for it to finish before the next.
 The command runs from the KB root and receives the system prompt, a blank line, then the framed input and response cues on stdin.
-For HTML, it returns only selection JSON (ranges, required exact article title and metadata) in one call.
+For HTML, it returns only selection JSON (ranges, required exact article title and metadata) per call.
 The title is copied, never rewritten or replaced by the site name. Keep the article H1 block when present.
 Finish preserves a leading H1 whose plain text matches the title after whitespace normalization,
 otherwise it prepends an H1 with that title.
@@ -65,7 +65,8 @@ Invalid HTML JSON or selections retry once with the same input, then fail.
 HTML finish and run always write the source and report `gaps: [{block, text}]` (an empty array when there are none).
 These are unkept converted blocks with at least 8 words between the first and last kept block;
 short gaps and unkept blocks outside the selected span are not flagged.
-Gaps are informational and never cause failure or repair.
+Gaps never prevent writing. When the first valid selection has gaps, run asks the command for one second look;
+a valid reply replaces the selection, and a failed call or invalid reply keeps the first one, noted on stderr.
 Do not extract inline in the main agent.
 
 ## Results

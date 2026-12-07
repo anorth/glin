@@ -29,7 +29,7 @@ The division is strict and load-bearing:
 
 - **code (`glin` binary) does the deterministic, mechanical work:** fetching, localizing images, regenerating indexes,
    maintaining caches, running search, and `extract prepare` / `finish` (staged input, frontmatter, asset adoption, validation).
-  `extract run` sequences that protocol around one tool-less HTML selection call or two PDF calls and does not interpret the page.
+  `extract run` sequences that protocol around tool-less HTML selection calls or two PDF calls and does not interpret the page.
 - **skills + the LLM do the judgment work:** the extractor's middle step (HTML block selection and metadata, or faithful PDF body and fields),
   writing and organizing the wiki, deciding what connects to what.
 

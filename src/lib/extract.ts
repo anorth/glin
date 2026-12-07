@@ -312,6 +312,7 @@ export async function runExtract(options: {
   model?: string;
   cli?: string;
   baseDir?: string;
+  log?: (message: string) => void;
 }): Promise<ExtractFinished> {
   if (options.cli !== undefined && options.model !== undefined) {
     throw new Error("--model applies only to the default Pi command; --cli carries its own model.");
@@ -328,15 +329,38 @@ export async function runExtract(options: {
       const converted = htmlToBlocks(await readFile(join(kbRoot, prepared.workDir, "input.html"), "utf8"));
       const stdin = [`<file name="${prepared.input}">`, input, "</file>", "",
         "Return only the selection JSON object (no preamble, no commentary)."].join("\n");
+      let firstReply = "";
+      let gaps: SelectionGap[] = [];
       for (let attempt = 0; attempt < 2; attempt++) {
         const reply = await harnessPrint({ model, cli: options.cli, cwd: kbRoot, systemPrompt, stdin });
         await writeFile(join(kbRoot, prepared.selection), reply);
         try {
-          assembleSelection(parseSelection(reply, converted.blocks.length), converted);
+          const selection = parseSelection(reply, converted.blocks.length);
+          assembleSelection(selection, converted);
+          firstReply = reply;
+          gaps = findSelectionGaps(selection, converted.blocks);
           break;
         } catch (error) {
           if (attempt === 1) throw error;
         }
+      }
+      // Interior gaps are often article text skipped after an embedded card. Ask once for a whole reselection,
+      // not a list of blocks to restore, so short headings come back with their section.
+      if (gaps.length) {
+        let refinedReply: string | undefined;
+        try {
+          const secondInput = [stdin, "", "Previous selection JSON:", firstReply, "", "Skipped blocks:",
+            ...gaps.map((gap) => `[BLOCK ${gap.block}] ${gap.text}`), "",
+            "These blocks inside the article were skipped. Article text often continues after embedded cards, images and promotions. Check each one and its section, and return the final selection JSON, dropping only chrome or promotion."].join("\n");
+          const reply = await harnessPrint({ model, cli: options.cli, cwd: kbRoot, systemPrompt, stdin: secondInput });
+          assembleSelection(parseSelection(reply, converted.blocks.length), converted);
+          refinedReply = reply;
+        } catch (error) {
+          // A failed second look must not discard the valid first selection.
+          const reason = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ");
+          options.log?.(`second look rejected (${reason}); kept the first selection`);
+        }
+        if (refinedReply !== undefined) await writeFile(join(kbRoot, prepared.selection), refinedReply);
       }
       return await finishExtract({ workDir: prepared.workDir, baseDir: kbRoot });
     }
